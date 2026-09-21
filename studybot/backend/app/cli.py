@@ -11,10 +11,12 @@ import asyncio
 import sys
 
 from app.config import Settings
+from app.core.accounts import Accounts
 from app.core.ollama import OllamaError
 from app.ingest.types import IngestError
 from app.rag import prompt
 from app.rag.pipeline import StudyBot
+from app.rag.store import LOCAL_USER
 
 
 def _print_hits(hits) -> None:
@@ -26,7 +28,7 @@ def _print_hits(hits) -> None:
 
 
 def _cmd_ingest(bot: StudyBot, args) -> int:
-    result = bot.ingest(args.source, args.collection, force=args.force)
+    result = bot.ingest(args.source, args.collection, force=args.force, user_id=args.user_id)
     status = "already up to date (skipped)" if result.skipped else "indexed"
     print(f"{status}: {result.title} [{result.source_type}] -> {result.chunks} chunks in {result.seconds:.1f}s")
     for warning in result.warnings:
@@ -35,7 +37,7 @@ def _cmd_ingest(bot: StudyBot, args) -> int:
 
 
 def _cmd_search(bot: StudyBot, args) -> int:
-    retrieval = bot.search(args.question, args.collection, args.k, args.mode, args.rerank or None)
+    retrieval = bot.search(args.question, args.collection, args.k, args.mode, args.rerank or None, args.user_id)
     print(f"best cosine: {retrieval.best_dense:.3f}")
     _print_hits(retrieval.hits)
     return 0
@@ -43,7 +45,7 @@ def _cmd_search(bot: StudyBot, args) -> int:
 
 def _cmd_ask(bot: StudyBot, args) -> int:
     answer = asyncio.run(bot.ask(args.question, args.collection, model=args.model, use_gate=not args.no_gate,
-                                 on_token=lambda t: print(t, end="", flush=True)))
+                                 on_token=lambda t: print(t, end="", flush=True), user_id=args.user_id))
     if answer.gated:
         print(answer.text + f"  (best cosine {answer.best_dense:.3f} is below the gate {bot.settings.min_dense_score})")
     print()
@@ -64,20 +66,33 @@ def _cmd_ask(bot: StudyBot, args) -> int:
 
 
 def _cmd_list(bot: StudyBot, args) -> int:
-    collections = bot.store.list_collections()
+    collections = bot.store.list_collections(args.user_id)
     if not collections:
         print("Nothing indexed yet. Try: python -m app.cli ingest <file-or-youtube-url> -c my-subject")
     for collection in collections:
         print(f"{collection['name']}: {collection['documents']} document(s), {collection['chunks']} chunks")
-        for doc in bot.store.list_documents(collection["id"]):
+        for doc in bot.store.list_documents(collection["id"], args.user_id):
             print(f"  #{doc.id} [{doc.source_type}] {doc.title} ({doc.chunk_count} chunks)")
     return 0
 
 
 def _cmd_delete(bot: StudyBot, args) -> int:
-    deleted = bot.store.delete_document(args.document_id)
+    deleted = bot.store.delete_document(args.document_id, args.user_id)
     print("deleted" if deleted else f"no document with id {args.document_id}")
     return 0 if deleted else 1
+
+
+def resolve_user(bot: StudyBot, username: str | None) -> int:
+    """Whose library the command line works on: the named user, else the owner (the first account,
+    which adopted the collections made before accounts existed), else the pre-account local owner."""
+    accounts = Accounts(bot.store)
+    if username:
+        user = accounts.get_by_username(username)
+        if user is None:
+            raise IngestError(f"No user named '{username}'.")
+        return user.id
+    owner = accounts.owner_id()
+    return owner if owner is not None else LOCAL_USER
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="studybot", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--user", help="whose library to use (default: the owner account)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("ingest", help="index a PDF/PPTX/DOCX file or YouTube link")
@@ -118,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     bot = StudyBot(Settings())
     try:
+        args.user_id = resolve_user(bot, args.user)
         return args.func(bot, args)
     except (IngestError, OllamaError) as exc:
         print(f"error: {exc}", file=sys.stderr)

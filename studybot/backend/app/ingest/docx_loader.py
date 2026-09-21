@@ -17,7 +17,7 @@ def load_docx(path: str | Path) -> LoadedDocument:
     try:
         document = Document(path)
     except Exception as exc:
-        raise IngestError(f"Could not open Word document '{path.name}': {exc}") from exc
+        raise IngestError(f"Could not open Word document '{path.name}'. The file may be damaged.") from exc
 
     segments: list[Segment] = []
     heading_path: list[str] = []

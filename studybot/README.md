@@ -11,9 +11,30 @@ powershell -ExecutionPolicy Bypass -File scripts\test.ps1    # run tests
 powershell -ExecutionPolicy Bypass -File scripts\run_dev.ps1 # API on http://127.0.0.1:8000
 ```
 
-Check `/api/health` (liveness) and `/api/ready` (data dir, Ollama, LLM pulled). Docs at `/docs`.
+Check `/api/health` (liveness) and `/api/ready` (data dir, embedding model, Ollama, LLM pulled). API docs at `/docs`.
+
+## Use the web dashboard (Phase 2)
+
+Start the server (`scripts\run_dev.ps1`) and open <http://127.0.0.1:8000>.
+
+1. **Create the first account.** It becomes the owner. Any collections you built earlier with the
+   command line are adopted into it automatically.
+2. **Add material:** drop PDF, PowerPoint (`.pptx`) or Word (`.docx`) files, or paste a YouTube link
+   (English captions). Indexing runs in the background with live progress.
+3. **Ask:** answers stream in with numbered sources you can click. Tick a subject in the library to
+   ask only about it. Anything not in your notes is refused rather than guessed.
+
+More people: set `STUDYBOT_ALLOW_REGISTRATION=true` (sign-ups are closed after the first account).
+Each account has its own private library. Behind HTTPS (e.g. Tailscale) also set
+`STUDYBOT_COOKIE_SECURE=true`. Uploads are limited to `STUDYBOT_MAX_UPLOAD_MB` (default 100), the
+file type is decided from its contents, and it is stored under a random name.
+
+Browser smoke test (needs Playwright + Chromium, a fresh data folder, and Ollama running):
+`python e2e/ui_smoke.py --pdf C:\path\notes.pdf` (see the script for setup).
 
 ## Try it from the command line (Phase 1)
+
+The command line works on the owner account's library (or `--user NAME`).
 
 Run from `studybot\backend` with the venv's Python (`%LOCALAPPDATA%\StudyBot\venv\Scripts\python.exe`).
 
@@ -52,12 +73,14 @@ studybot/
 │   ├── app/
 │   │   ├── ingest/         # loaders (pdf, pptx, docx, youtube), chunker
 │   │   ├── rag/            # embed, store (SQLite+FTS5+vectors), retrieve, rerank, prompt, pipeline
-│   │   ├── core/ollama.py  # streaming chat client
-│   │   ├── api/            # FastAPI routes (health so far)
+│   │   ├── core/           # accounts, job queue + worker, uploads, security, Ollama client
+│   │   ├── api/            # FastAPI routes: auth, library, jobs, chat, health
+│   │   ├── static/         # the dashboard (index.html, app.js, rich.js, style.css)
 │   │   ├── cli.py
 │   │   └── config.py
 │   ├── eval/               # golden set + retrieval and LLM evaluation scripts
-│   ├── tests/
+│   ├── e2e/                # real-browser smoke test
+│   ├── tests/              # Python tests + tests/js (Node) for the answer renderer
 │   ├── requirements.txt    # runtime deps (ranges)
 │   ├── requirements-dev.txt
 │   └── requirements.lock   # exact versions used by setup.ps1

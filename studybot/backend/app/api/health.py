@@ -33,6 +33,10 @@ async def ready(request: Request, response: Response) -> dict:
     except OSError as exc:
         checks["data_dir"] = {"ok": False, "detail": f"not writable: {exc}"}
 
+    embedder_error = getattr(request.app.state, "embedder_error", None)
+    checks["embedding_model"] = ({"ok": False, "detail": f"could not load: {embedder_error}"} if embedder_error
+                                 else {"ok": True, "detail": settings.embed_model})
+
     try:
         models = await list_models(settings.ollama_url)
         checks["ollama"] = {"ok": True, "detail": f"{len(models)} model(s) available"}

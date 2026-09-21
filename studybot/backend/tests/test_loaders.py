@@ -90,6 +90,30 @@ def test_pdf_table_stays_in_place_under_its_own_heading_even_when_footer_is_list
     assert next(s for s in segments if s.text.startswith("Unrelated")).heading == ("2. Other Topic",)
 
 
+def test_pdf_file_is_released_after_loading_so_it_can_be_deleted(tmp_path):
+    """Regression: on Windows an unclosed PDF cannot be deleted, so removing an upload failed."""
+    path = notes_pdf(tmp_path / "n.pdf")
+    load_pdf(path)
+    path.unlink()  # raises PermissionError on Windows if PyMuPDF still holds the file open
+    assert not path.exists()
+
+
+def test_error_messages_never_contain_file_paths(tmp_path):
+    folder = tmp_path / "secret-folder"
+    folder.mkdir()
+    bad_pdf = folder / "broken.pdf"
+    bad_pdf.write_bytes(b"%PDF-1.4\n" + b"garbage " * 200)
+    with pytest.raises(IngestError) as err:
+        load_pdf(bad_pdf)
+    assert "secret-folder" not in str(err.value) and str(tmp_path) not in str(err.value)
+    for name in ("bad.docx", "bad.pptx"):
+        broken = folder / name
+        broken.write_bytes(b"PK\x03\x04 not a real archive")
+        with pytest.raises(IngestError) as err:
+            load_source(str(broken))
+        assert "secret-folder" not in str(err.value), name
+
+
 def test_pdf_hash_is_deterministic_and_content_sensitive(tmp_path):
     first = notes_pdf(tmp_path / "a.pdf")
     other = make_pdf(tmp_path / "b.pdf", [[("body", "different words entirely", (72, 100, 540, 150))]])

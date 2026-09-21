@@ -155,8 +155,15 @@ def load_pdf(path: str | Path) -> LoadedDocument:
     path = Path(path)
     try:
         doc = pymupdf.open(path)
-    except Exception as exc:
-        raise IngestError(f"Could not open PDF '{path.name}': {exc}") from exc
+    except Exception as exc:  # the library's message contains file paths, so it is not shown to users
+        raise IngestError(f"Could not open PDF '{path.name}'. The file may be damaged.") from exc
+    try:
+        return _load_open_pdf(doc, path)
+    finally:
+        doc.close()  # Windows cannot delete a file that is still open (uploads are deleted later)
+
+
+def _load_open_pdf(doc, path: Path) -> LoadedDocument:
     if doc.needs_pass:
         raise IngestError(f"'{path.name}' is password-protected.")
 

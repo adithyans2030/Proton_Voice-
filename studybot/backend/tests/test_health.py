@@ -9,7 +9,7 @@ from app.main import create_app
 
 @pytest.fixture
 def settings(tmp_path):
-    return Settings(home=tmp_path / "StudyBot", llm_model="llama3.2:3b", _env_file=None)
+    return Settings(home=tmp_path / "StudyBot", llm_model="llama3.2:3b", warm_on_start=False, _env_file=None)
 
 
 @pytest.fixture
@@ -67,7 +67,18 @@ def test_not_ready_when_ollama_down(client, monkeypatch):
 
 
 def test_bare_model_name_matches_latest_tag(tmp_path, monkeypatch):
-    settings = Settings(home=tmp_path / "StudyBot", llm_model="gemma2", _env_file=None)
+    settings = Settings(home=tmp_path / "StudyBot", llm_model="gemma2", warm_on_start=False, _env_file=None)
     monkeypatch.setattr("app.api.health.list_models", fake_models(["gemma2:latest"]))
     with TestClient(create_app(settings)) as test_client:
         assert test_client.get("/api/ready").status_code == 200
+
+
+def test_not_ready_when_the_embedding_model_could_not_load(client, monkeypatch):
+    client.app.state.embedder_error = "Could not load model BAAI/bge-small-en-v1.5 from any source."
+    monkeypatch.setattr("app.api.health.list_models", fake_models(["llama3.2:3b"]))
+    response = client.get("/api/ready")
+    assert response.status_code == 503
+    check = response.json()["checks"]["embedding_model"]
+    assert check["ok"] is False and "Could not load model" in check["detail"]
+    client.app.state.embedder_error = None
+    assert client.get("/api/ready").status_code == 200

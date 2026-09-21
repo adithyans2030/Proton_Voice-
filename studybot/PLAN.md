@@ -52,7 +52,7 @@ Proton stays a **voice client** that calls `/api/chat`. Its PC-control skills st
 | STT | faster-whisper `base.en` / `small.en` (int8) | Replaces Google STT. |
 | TTS | Piper offline, browser `speechSynthesis` on mobile, edge-tts optional | edge-tts is unofficial. |
 | Wake word | openWakeWord (desktop overlay only) | Web app uses push-to-talk. |
-| Frontend | React + Vite + Tailwind PWA | Installable on phone. |
+| Frontend | Plain HTML/CSS/JS, no build step (served by FastAPI); becomes an installable PWA in Phase 3 | Changed from React + Vite + Tailwind (session 3): nothing to build or update, no npm supply chain, works under a strict Content-Security-Policy. |
 | Remote access | Tailscale free tier (real HTTPS) | Phone browsers block the mic on plain `http://192.168.x.x`. |
 
 **Free-forever core:** Ollama, faster-whisper, Piper, bge, Chroma, SQLite, FastAPI, React (all local). Google STT, edge-tts, the YouTube transcript API and cloud LLM free tiers are optional, because providers can change terms.
@@ -64,11 +64,12 @@ Proton stays a **voice client** that calls `/api/chat`. Its PC-control skills st
 - **Organisation:** subject collections; retrieval filters on `user_id + collection_id`.
 - **Query path:** rewrite follow-up → hybrid search (top 20-30) → optional rerank (top 5-6) → numbered-source prompt → streamed answer with `[n]` citations.
 - **Guardrails:** low retrieval score → "That's not in your materials"; drop citations that don't map to a real chunk; document text is data, never instructions; "general knowledge" is a separate, labelled toggle (off by default).
-- **API surface:**
-  `POST /api/auth/login` · `GET|POST /api/collections` ·
-  `POST /api/documents` · `POST /api/documents/youtube` · `GET|DELETE /api/documents/{id}` · `POST /api/documents/{id}/reindex` ·
-  `GET /api/jobs/{id}/events` (SSE) · `POST /api/chat` (SSE) · `WS /api/voice` ·
-  `GET /api/health` · `GET /api/ready`
+- **API surface** (built in session 3, except voice):
+  `GET /api/auth/status` · `POST /api/auth/register|login|logout` · `GET /api/auth/me` ·
+  `GET|POST /api/collections` · `DELETE /api/collections/{id}` ·
+  `GET /api/documents` · `POST /api/documents` (upload) · `POST /api/documents/youtube` · `GET|DELETE /api/documents/{id}` · `POST /api/documents/{id}/reindex` ·
+  `GET /api/jobs` · `GET /api/jobs/{id}` · `GET /api/jobs/{id}/events` (SSE) · `POST /api/chat` (SSE) ·
+  `GET /api/health` · `GET /api/ready` · *(not yet)* `WS /api/voice`
 
 ### Deviations from the original plan (with reasons)
 
@@ -79,6 +80,9 @@ Proton stays a **voice client** that calls `/api/chat`. Its PC-control skills st
 | Chunks of 500-800 tokens | Target 320, max 420 (estimated tokens) | bge-small truncates input at 512 tokens, so longer chunks would lose their tail when embedded. |
 | `pypdf` fallback | Not implemented | PyMuPDF opened every test file; add it back only if a real file needs it. |
 | `llama3.2:3b` as default LLM | `gemma2:2b` for now | The `llama3.2:3b` download fails on this network (untrusted TLS certificate on Ollama's blob host). `gemma2:2b` is already installed. |
+| Separate worker process | Worker runs inside the API process, one job at a time | A second process would load a second copy of the embedding model on an 8 GB machine. Jobs are stored in SQLite, so they survive restarts. Splitting it out later only means running `JobRunner` elsewhere. |
+| Chat endpoint in Phase 3 | Streaming `POST /api/chat` built in Phase 2 | The dashboard needed it, and it was the place to fix "the streamed text can contain invalid citations": the final `done` event carries the cleaned text. |
+| Open registration | The first account becomes the owner; later sign-ups are closed unless `STUDYBOT_ALLOW_REGISTRATION=true` | For a personal server, a stranger who finds the port should not be able to create an account. |
 
 ## 6. Voice
 
@@ -128,7 +132,7 @@ Local accounts with argon2 and HTTP-only cookies; per-user data isolation; uploa
 
 - [x] **Phase 0: Cleanup and foundations** (session 1, see [SESSION-01](docs/sessions/SESSION-01-phase0-foundations.md))
 - [~] **Phase 1: Core RAG** (session 2, see [SESSION-02](docs/sessions/SESSION-02-phase1-core-rag.md)). Retrieval gate met (hit@5 98.5% hybrid, 100% with reranker; target 85%) and refusal gate met on the 81-question set (13/14 strict, 14/14 by reading). **Not fully closed:** the < 3 s first-token target is missed (about 10 s on this GPU), faithfulness is only spot-checked, the 3B model comparison is blocked by a network TLS problem, OCR and Whisper fallback are not built.
-- [ ] Phase 2: API + dashboard (next)
-- [ ] Phase 3: Chat + voice
+- [x] **Phase 2: API + dashboard** (session 3, see [SESSION-03](docs/sessions/SESSION-03-phase2-api-dashboard.md)). Exit gate met: upload → index → ask → delete works end to end, verified in a real browser (19/19 smoke checks) and by 168 automated tests. Known gaps: scanned-PDF OCR, a PDF page limit, no password reset or account management screen, the first-token latency from Phase 1 is unchanged.
+- [ ] Phase 3: Chat + voice (next)
 - [ ] Phase 4: Deploy
 - [ ] Phase 5: Extras

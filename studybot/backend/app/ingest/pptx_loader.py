@@ -21,7 +21,7 @@ def load_pptx(path: str | Path) -> LoadedDocument:
     try:
         presentation = Presentation(path)
     except Exception as exc:
-        raise IngestError(f"Could not open PowerPoint '{path.name}': {exc}") from exc
+        raise IngestError(f"Could not open PowerPoint '{path.name}'. The file may be damaged.") from exc
 
     segments: list[Segment] = []
     warnings: list[str] = []

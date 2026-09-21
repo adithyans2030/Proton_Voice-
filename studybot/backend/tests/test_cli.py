@@ -69,3 +69,23 @@ def test_ingest_error_is_reported_not_raised(run, tmp_path):
 def test_unknown_collection_is_reported(run):
     code, _, err = run("search", "anything", "-c", "nope")
     assert code == 1 and "no collection named" in err
+
+
+def test_cli_works_on_the_owners_library_once_accounts_exist(run, tmp_path, settings, embedder):
+    from app.core.accounts import Accounts
+    from app.rag.store import Store
+
+    path = notes_docx(tmp_path / "Unit_Notes.docx")
+    assert run("ingest", str(path), "-c", "cv")[0] == 0  # before any account: local owner
+
+    accounts = Accounts(Store(settings.db_path))
+    owner = accounts.create_user("alice", "correct horse")  # adopts the collection
+    accounts.create_user("bob", "another passphrase")
+
+    code, out, _ = run("list")
+    assert code == 0 and "cv: 1 document(s)" in out, "default user is now the owner"
+    code, out, _ = run("--user", "bob", "list")
+    assert "Nothing indexed yet" in out, "another user's library is separate"
+    code, _, err = run("--user", "nobody", "list")
+    assert code == 1 and "No user named 'nobody'" in err
+    assert Store(settings.db_path).list_collections(owner.id)[0]["name"] == "cv"

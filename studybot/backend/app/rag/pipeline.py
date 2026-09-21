@@ -1,8 +1,8 @@
 """Glue: ingest a source, and answer a question from the indexed materials."""
+import asyncio
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Callable, Sequence
+from typing import AsyncIterator, Callable, Sequence
 
 from app.config import Settings
 from app.core.ollama import chat_stream
@@ -13,7 +13,7 @@ from app.rag import prompt
 from app.rag.embed import Embedder, EmbedderLike
 from app.rag.rerank import Reranker, RerankerLike
 from app.rag.retrieve import Hit, Mode, Retrieval, Retriever
-from app.rag.store import Store
+from app.rag.store import LOCAL_USER, Store
 
 
 @dataclass
@@ -25,6 +25,8 @@ class IngestResult:
     skipped: bool
     warnings: list[str]
     seconds: float
+    source: str = ""  # the source recorded in the index (differs from the input for duplicate content)
+    duplicate: bool = False  # identical content was already indexed under another source
 
 
 @dataclass
@@ -45,6 +47,24 @@ class Answer:
     empty: bool = False  # the model produced no real content (e.g. only citation markers)
 
 
+@dataclass(frozen=True)
+class SourcesEvent:
+    """The passages retrieved for a question, sent before generation starts."""
+    hits: list[Hit]
+
+
+@dataclass(frozen=True)
+class TokenEvent:
+    text: str
+
+
+@dataclass(frozen=True)
+class DoneEvent:
+    """The final result. `answer.text` is the CLEANED text (invalid citation markers removed):
+    clients must replace whatever they streamed with it."""
+    answer: Answer
+
+
 class StudyBot:
     def __init__(self, settings: Settings, *, embedder: EmbedderLike | None = None,
                  reranker: RerankerLike | None = None, store: Store | None = None):
@@ -58,38 +78,62 @@ class StudyBot:
         self.chunking = ChunkingConfig(settings.chunk_target_tokens, settings.chunk_max_tokens,
                                        settings.chunk_min_tokens, settings.chunk_overlap_tokens)
 
-    def ingest(self, source: str, collection: str = "default", force: bool = False) -> IngestResult:
+    def ingest(self, source: str, collection: str = "default", force: bool = False, *, title: str | None = None,
+               user_id: int = LOCAL_USER, progress: Callable[[str], None] | None = None) -> IngestResult:
+        """Index a file or YouTube link into one of the user's collections.
+
+        `title` overrides the document title (uploads are stored under random names). `progress`
+        is called with a stage name: reading, chunking, embedding, indexing."""
         started = time.perf_counter()
+        report = progress or (lambda _stage: None)
+        report("reading")
         doc = load_source(source, cache_dir=self.settings.cache_dir)
-        collection_id = self.store.get_or_create_collection(collection)
+        if title:
+            doc.title = title
+        collection_id = self.store.get_or_create_collection(collection, user_id)
 
         existing = self.store.find_document(collection_id, doc.source)
         if existing and existing.sha256 == doc.content_hash and not force:
-            return IngestResult(existing.id, doc.title, doc.source_type, existing.chunk_count, True,
-                                doc.warnings, time.perf_counter() - started)
+            return IngestResult(existing.id, existing.title, doc.source_type, existing.chunk_count, True,
+                                doc.warnings, time.perf_counter() - started, existing.source)
+        if not force:
+            twin = self.store.find_document_by_hash(collection_id, doc.content_hash)
+            if twin is not None and twin.source != doc.source:
+                return IngestResult(twin.id, twin.title, twin.source_type, twin.chunk_count, True,
+                                    doc.warnings, time.perf_counter() - started, twin.source, duplicate=True)
 
+        report("chunking")
         chunks = chunk_document(doc, self.chunking)
         if not chunks:
             raise IngestError(f"No usable text found in '{doc.title}'.")
+        report("embedding")
         vectors = self.embedder.embed_passages([c.header + "\n" + c.text for c in chunks])
+        report("indexing")
         document_id = self.store.add_document(collection_id, doc, chunks, vectors)
         return IngestResult(document_id, doc.title, doc.source_type, len(chunks), False, doc.warnings,
-                            time.perf_counter() - started)
+                            time.perf_counter() - started, doc.source)
 
     def search(self, question: str, collections: Sequence[str] | None = None, k: int | None = None,
-               mode: Mode = "hybrid", rerank: bool | None = None) -> Retrieval:
-        ids = self.store.collection_ids(collections)
+               mode: Mode = "hybrid", rerank: bool | None = None, user_id: int = LOCAL_USER) -> Retrieval:
+        ids = self.store.collection_ids(collections, user_id)
         return self.retriever.search(question, ids, k or self.settings.retrieve_k, mode, rerank)
 
-    async def ask(self, question: str, collections: Sequence[str] | None = None, *, model: str | None = None,
-                  use_gate: bool = True, on_token: Callable[[str], None] | None = None) -> Answer:
+    async def ask_stream(self, question: str, collections: Sequence[str] | None = None, *,
+                         model: str | None = None, use_gate: bool = True,
+                         user_id: int = LOCAL_USER) -> AsyncIterator[SourcesEvent | TokenEvent | DoneEvent]:
+        """Retrieve, then stream the answer. Yields SourcesEvent, TokenEvent..., DoneEvent.
+
+        Raises KeyError (unknown collection) before yielding anything, and OllamaError if the model
+        is unreachable, so callers can report a clean error."""
         started = time.perf_counter()
-        retrieval = self.search(question, collections)
+        retrieval = await asyncio.to_thread(self.search, question, collections, None, "hybrid", None, user_id)
         hits = retrieval.hits
+        yield SourcesEvent(hits)
 
         if not hits or (use_gate and retrieval.best_dense < self.settings.min_dense_score):
-            return Answer(prompt.REFUSAL, True, True, hits, best_dense=retrieval.best_dense,
-                          total_seconds=time.perf_counter() - started)
+            yield DoneEvent(Answer(prompt.REFUSAL, True, True, hits, best_dense=retrieval.best_dense,
+                                   total_seconds=time.perf_counter() - started))
+            return
 
         pieces: list[str] = []
         first_token = 0.0
@@ -100,14 +144,25 @@ class StudyBot:
                 if not pieces:
                     first_token = time.perf_counter() - started
                 pieces.append(chunk.text)
-                if on_token:
-                    on_token(chunk.text)
+                yield TokenEvent(chunk.text)
             if chunk.done:
                 tokens, gen_seconds = chunk.eval_count, chunk.eval_seconds
                 prompt_tokens, prompt_seconds = chunk.prompt_tokens, chunk.prompt_seconds
 
         raw = "".join(pieces).strip()
         text, cited, invalid = prompt.extract_citations(raw, len(hits))
-        return Answer(text, prompt.is_refusal(raw), False, hits, cited, invalid, first_token,
-                      time.perf_counter() - started, tokens, tokens / gen_seconds if gen_seconds else 0.0,
-                      prompt_tokens, prompt_seconds, retrieval.best_dense, prompt.is_empty_answer(text))
+        yield DoneEvent(Answer(text, prompt.is_refusal(raw), False, hits, cited, invalid, first_token,
+                               time.perf_counter() - started, tokens, tokens / gen_seconds if gen_seconds else 0.0,
+                               prompt_tokens, prompt_seconds, retrieval.best_dense, prompt.is_empty_answer(text)))
+
+    async def ask(self, question: str, collections: Sequence[str] | None = None, *, model: str | None = None,
+                  use_gate: bool = True, on_token: Callable[[str], None] | None = None,
+                  user_id: int = LOCAL_USER) -> Answer:
+        answer: Answer | None = None
+        async for event in self.ask_stream(question, collections, model=model, use_gate=use_gate, user_id=user_id):
+            if isinstance(event, TokenEvent) and on_token:
+                on_token(event.text)
+            elif isinstance(event, DoneEvent):
+                answer = event.answer
+        assert answer is not None
+        return answer

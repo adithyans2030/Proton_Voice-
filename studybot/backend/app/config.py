@@ -14,6 +14,23 @@ def default_home() -> Path:
     return Path.home() / ".studybot"
 
 
+MAX_HOME_LENGTH = 110
+
+
+def _inside_onedrive(path: Path) -> bool:
+    """True if `path` is inside a OneDrive-synced folder. OneDrive roots are named 'OneDrive' or
+    'OneDrive - <organisation>', and Windows also records the real location in environment
+    variables. A folder that merely has 'onedrive' somewhere in its name is not synced."""
+    resolved = path.resolve()
+    if any(part.lower().startswith("onedrive") for part in resolved.parts):
+        return True
+    for variable in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        root = os.environ.get(variable)
+        if root and resolved.is_relative_to(Path(root).resolve()):
+            return True
+    return False
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="STUDYBOT_", env_file=".env", extra="ignore")
 
@@ -23,6 +40,15 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     llm_model: str = "gemma2:2b"
     num_ctx: int = 4096  # Ollama's default is 2048, which silently truncates RAG prompts
+
+    # Web / accounts
+    max_upload_mb: int = 100
+    session_days: int = 14
+    allow_registration: bool = False  # the first account can always register; later ones need this on
+    cookie_secure: bool = False  # set true when served over HTTPS (e.g. through Tailscale)
+    allowed_origins: str = ""  # extra origins allowed to make state-changing requests, comma separated
+    login_max_failures: int = 5  # failed logins per username+IP per 5 minutes
+    warm_on_start: bool = True  # load the embedding model and the LLM in the background at startup
 
     embed_model: str = "BAAI/bge-small-en-v1.5"
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
@@ -45,10 +71,23 @@ class Settings(BaseSettings):
     @field_validator("home")
     @classmethod
     def home_must_not_be_synced(cls, value: Path) -> Path:
-        if any("onedrive" in part.lower() for part in value.resolve().parts):
+        if _inside_onedrive(value):
             raise ValueError(
                 f"STUDYBOT_HOME={value} is inside OneDrive. Syncing live SQLite/vector "
                 "files corrupts them; choose a path outside OneDrive."
+            )
+        return value
+
+    @field_validator("home")
+    @classmethod
+    def home_must_fit_windows_paths(cls, value: Path) -> Path:
+        # Model files live several folders deep (~130 characters below `home`) and Windows rejects
+        # paths over 260 characters, with an unhelpful "filename too long" error at first use.
+        if os.name == "nt" and len(str(value.resolve())) > MAX_HOME_LENGTH:
+            raise ValueError(
+                f"STUDYBOT_HOME is too long ({len(str(value.resolve()))} characters). Windows limits file paths "
+                f"to 260 characters and the model files need about 130 of them. Use a shorter folder, "
+                f"e.g. C:\\StudyBot."
             )
         return value
 

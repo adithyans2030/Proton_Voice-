@@ -32,4 +32,4 @@ def embedder():
 
 @pytest.fixture
 def settings(tmp_path):
-    return Settings(home=tmp_path / "StudyBot", _env_file=None)
+    return Settings(home=tmp_path / "StudyBot", warm_on_start=False, _env_file=None)
