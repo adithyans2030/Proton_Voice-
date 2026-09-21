@@ -54,12 +54,21 @@ def label(hit: Hit) -> str:
     return f"{hit.chunk.doc_title} ({where})" if where else hit.chunk.doc_title
 
 
-def build_messages(question: str, hits: Sequence[Hit]) -> list[dict]:
+HISTORY_NOTE = ("\n- Earlier conversation is shown only so you can tell what the question refers to. "
+                "Every fact must still come from the numbered sources.")
+
+
+def build_messages(question: str, hits: Sequence[Hit], history: Sequence[tuple[str, str]] = ()) -> list[dict]:
     blocks = []
     for number, hit in enumerate(hits, start=1):
         blocks.append(f"[{number}] {label(hit)} | {hit.chunk.header}\n{hit.chunk.text}")
-    user = "Sources:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"
-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    user = "Sources:\n\n" + "\n\n".join(blocks)
+    if history:
+        earlier = "\n".join(f"Student: {q}\nAssistant: {a[:300]}" for q, a in history)
+        user += f"\n\nEarlier in this conversation:\n{earlier}"
+    user += f"\n\nQuestion: {question}"
+    system = SYSTEM_PROMPT + (HISTORY_NOTE if history else "")
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def is_refusal(answer: str) -> bool:

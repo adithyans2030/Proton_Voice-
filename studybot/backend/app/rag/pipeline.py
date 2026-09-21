@@ -9,7 +9,7 @@ from app.core.ollama import chat_stream
 from app.ingest.chunker import ChunkingConfig, chunk_document
 from app.ingest.loader import load_source
 from app.ingest.types import IngestError
-from app.rag import prompt
+from app.rag import followup, prompt
 from app.rag.embed import Embedder, EmbedderLike
 from app.rag.rerank import Reranker, RerankerLike
 from app.rag.retrieve import Hit, Mode, Retrieval, Retriever
@@ -45,6 +45,12 @@ class Answer:
     prompt_seconds: float = 0.0
     best_dense: float = 0.0
     empty: bool = False  # the model produced no real content (e.g. only citation markers)
+
+
+@dataclass(frozen=True)
+class QueryEvent:
+    """A follow-up was rewritten; this is what was actually searched for."""
+    text: str
 
 
 @dataclass(frozen=True)
@@ -119,14 +125,23 @@ class StudyBot:
         return self.retriever.search(question, ids, k or self.settings.retrieve_k, mode, rerank)
 
     async def ask_stream(self, question: str, collections: Sequence[str] | None = None, *,
-                         model: str | None = None, use_gate: bool = True,
-                         user_id: int = LOCAL_USER) -> AsyncIterator[SourcesEvent | TokenEvent | DoneEvent]:
-        """Retrieve, then stream the answer. Yields SourcesEvent, TokenEvent..., DoneEvent.
+                         model: str | None = None, use_gate: bool = True, user_id: int = LOCAL_USER,
+                         history: Sequence[followup.Turn] = ()
+                         ) -> AsyncIterator[QueryEvent | SourcesEvent | TokenEvent | DoneEvent]:
+        """Retrieve, then stream the answer. Yields [QueryEvent], SourcesEvent, TokenEvent..., DoneEvent.
 
+        `history` holds earlier (question, answer) exchanges of this conversation, oldest first; a
+        follow-up such as "and its limits?" is searched using them (see app/rag/followup.py).
         Raises KeyError (unknown collection) before yielding anything, and OllamaError if the model
         is unreachable, so callers can report a clean error."""
         started = time.perf_counter()
-        retrieval = await asyncio.to_thread(self.search, question, collections, None, "hybrid", None, user_id)
+        history = list(history)[-self.settings.history_turns:]
+        query = await followup.search_query(self.settings.followup_mode, question, history,
+                                            base_url=self.settings.ollama_url, model=model or self.settings.llm_model,
+                                            num_ctx=self.settings.num_ctx)
+        if query != question:
+            yield QueryEvent(query)
+        retrieval = await asyncio.to_thread(self.search, query, collections, None, "hybrid", None, user_id)
         hits = retrieval.hits
         yield SourcesEvent(hits)
 
@@ -139,7 +154,8 @@ class StudyBot:
         first_token = 0.0
         tokens, gen_seconds, prompt_tokens, prompt_seconds = 0, 0.0, 0, 0.0
         async for chunk in chat_stream(self.settings.ollama_url, model or self.settings.llm_model,
-                                       prompt.build_messages(question, hits), num_ctx=self.settings.num_ctx):
+                                       prompt.build_messages(question, hits, history[-2:]),
+                                       num_ctx=self.settings.num_ctx):
             if chunk.text:
                 if not pieces:
                     first_token = time.perf_counter() - started
@@ -157,9 +173,10 @@ class StudyBot:
 
     async def ask(self, question: str, collections: Sequence[str] | None = None, *, model: str | None = None,
                   use_gate: bool = True, on_token: Callable[[str], None] | None = None,
-                  user_id: int = LOCAL_USER) -> Answer:
+                  user_id: int = LOCAL_USER, history: Sequence[followup.Turn] = ()) -> Answer:
         answer: Answer | None = None
-        async for event in self.ask_stream(question, collections, model=model, use_gate=use_gate, user_id=user_id):
+        async for event in self.ask_stream(question, collections, model=model, use_gate=use_gate, user_id=user_id,
+                                           history=history):
             if isinstance(event, TokenEvent) and on_token:
                 on_token(event.text)
             elif isinstance(event, DoneEvent):

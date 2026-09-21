@@ -81,3 +81,37 @@ export function parseRich(text) {
   }
   return blocks;
 }
+
+// ---- reading answers aloud -------------------------------------------------------------------
+
+const CITATION = /\[\d+(?:\s*[,;]\s*\d+)*\]/g;
+
+/** What a voice should say for a piece of answer text: no citation markers, code, URLs or Markdown
+ *  symbols. Returns '' if nothing speakable is left. */
+export function speakable(text) {
+  const cleaned = String(text ?? '')
+    .replace(/```[\s\S]*?(```|$)/g, ' ')          // code blocks are not read out
+    .replace(CITATION, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*]*)\*\*/g, '$1')
+    .replace(/^\s*(?:#{1,4}\s+|[-*\u2022]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/[|*_#`>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /[A-Za-z0-9]/.test(cleaned) ? cleaned : '';
+}
+
+/** Split streamed text into finished sentences plus the unfinished remainder, so speech can start
+ *  before the whole answer has arrived. A sentence ends at . ! ? followed by whitespace, or a newline. */
+export function splitSentences(buffer) {
+  const sentences = [];
+  let start = 0;
+  const end = /[.!?]+(?=\s)|\n/g;
+  for (let match = end.exec(buffer); match; match = end.exec(buffer)) {
+    const stop = match.index + match[0].length;
+    sentences.push(buffer.slice(start, stop));
+    start = stop;
+  }
+  return [sentences, buffer.slice(start)];
+}

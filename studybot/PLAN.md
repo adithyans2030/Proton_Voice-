@@ -31,7 +31,7 @@ A free, local-first RAG chatbot for students. Upload PDF, PPTX, DOCX and YouTube
 ```
 Phone PWA ──┐                       ┌─ Ollama (LLM, localhost:11434)
 Laptop web ─┼─ HTTPS (Tailscale) ─▶ FastAPI ─┼─ Chroma (vectors) + SQLite (metadata, FTS5/BM25)
-Proton overlay ┘  REST + SSE + WS   │        └─ faster-whisper (STT) · Piper (TTS)
+Proton overlay ┘  REST + SSE        │        └─ faster-whisper (STT) · browser voices (TTS)
                                     └─ Worker process: extract → chunk → embed → index
 ```
 
@@ -49,13 +49,13 @@ Proton stays a **voice client** that calls `/api/chat`. Its PC-control skills st
 | PDF | PyMuPDF; OCR for scans (not built yet) | PyMuPDF is AGPL: fine for private use only. `pypdf` fallback dropped (unused). |
 | PPTX / DOCX | `python-pptx` / `python-docx` | Slide = chunk unit; include speaker notes. |
 | YouTube | `youtube-transcript-api`, then `yt-dlp` + faster-whisper | Store timestamps for `&t=` deep links. |
-| STT | faster-whisper `base.en` / `small.en` (int8) | Replaces Google STT. |
-| TTS | Piper offline, browser `speechSynthesis` on mobile, edge-tts optional | edge-tts is unofficial. |
+| STT | faster-whisper `base.en` (int8, CPU) | Replaces Google STT. `small.en` measured 5-8x slower for a small accuracy gain; see session 4. |
+| TTS | Browser `speechSynthesis` (the device's own voices) | Changed from Piper (session 4): Piper is GPL-3 and would mean packaging a voice engine; the browser voices are free, offline on Windows/Android/iOS and cost the server nothing. edge-tts stays out (unofficial). |
 | Wake word | openWakeWord (desktop overlay only) | Web app uses push-to-talk. |
 | Frontend | Plain HTML/CSS/JS, no build step (served by FastAPI); becomes an installable PWA in Phase 3 | Changed from React + Vite + Tailwind (session 3): nothing to build or update, no npm supply chain, works under a strict Content-Security-Policy. |
 | Remote access | Tailscale free tier (real HTTPS) | Phone browsers block the mic on plain `http://192.168.x.x`. |
 
-**Free-forever core:** Ollama, faster-whisper, Piper, bge, Chroma, SQLite, FastAPI, React (all local). Google STT, edge-tts, the YouTube transcript API and cloud LLM free tiers are optional, because providers can change terms.
+**Free-forever core:** Ollama, faster-whisper, bge, SQLite, FastAPI, plain HTML/JS (all local). Google STT, edge-tts, the YouTube transcript API and cloud LLM free tiers are optional, because providers can change terms.
 
 ## 5. RAG design
 
@@ -69,7 +69,9 @@ Proton stays a **voice client** that calls `/api/chat`. Its PC-control skills st
   `GET|POST /api/collections` · `DELETE /api/collections/{id}` ·
   `GET /api/documents` · `POST /api/documents` (upload) · `POST /api/documents/youtube` · `GET|DELETE /api/documents/{id}` · `POST /api/documents/{id}/reindex` ·
   `GET /api/jobs` · `GET /api/jobs/{id}` · `GET /api/jobs/{id}/events` (SSE) · `POST /api/chat` (SSE) ·
-  `GET /api/health` · `GET /api/ready` · *(not yet)* `WS /api/voice`
+  `GET /api/conversations` · `GET|DELETE /api/conversations/{id}` (session 4) ·
+  `GET /api/voice/status` · `POST /api/voice/transcribe` (session 4) ·
+  `GET /api/health` · `GET /api/ready`
 
 ### Deviations from the original plan (with reasons)
 
@@ -82,11 +84,14 @@ Proton stays a **voice client** that calls `/api/chat`. Its PC-control skills st
 | `llama3.2:3b` as default LLM | `gemma2:2b` for now | The `llama3.2:3b` download fails on this network (untrusted TLS certificate on Ollama's blob host). `gemma2:2b` is already installed. |
 | Separate worker process | Worker runs inside the API process, one job at a time | A second process would load a second copy of the embedding model on an 8 GB machine. Jobs are stored in SQLite, so they survive restarts. Splitting it out later only means running `JobRunner` elsewhere. |
 | Chat endpoint in Phase 3 | Streaming `POST /api/chat` built in Phase 2 | The dashboard needed it, and it was the place to fix "the streamed text can contain invalid citations": the final `done` event carries the cleaned text. |
+| Voice over `WS /api/voice` with server-side VAD | The browser records, detects 1.5 s of silence itself, and uploads one clip to `POST /api/voice/transcribe` | Streaming partial transcripts add a WebSocket, a VAD dependency and barge-in logic for a saving of about a second on 4-second questions. Revisit if voice feels slow on the phone. |
+| Piper TTS | Browser `speechSynthesis`, spoken sentence by sentence while the answer streams | See the stack table. |
+| Rewrite follow-ups as a plan step | Rule-based detector, then the model rewrites only follow-ups (`STUDYBOT_FOLLOWUP_MODE=llm`) | Measured on 18 two-turn cases: searching the follow-up as typed finds the notes 79% of the time, `concat` and `llm` both 100%; `concat` hurts independent questions (75%) where `llm` does not (100%), for about 1-2 s on follow-ups only. |
 | Open registration | The first account becomes the owner; later sign-ups are closed unless `STUDYBOT_ALLOW_REGISTRATION=true` | For a personal server, a stranger who finds the port should not be able to create an account. |
 
 ## 6. Voice
 
-Browser mic → WebSocket → VAD + faster-whisper → RAG → sentence-streamed TTS (first audio while tokens still generate). The user can interrupt (barge-in).
+Browser mic (MediaRecorder) → silence detected in the browser (1.5 s) → `POST /api/voice/transcribe` → faster-whisper `base.en` on CPU → the transcript is shown and sent to the chat → the answer is spoken sentence by sentence by the browser's own voices while it streams. Stop/interrupt is the speaker toggle; true barge-in is not built. The microphone only works on `localhost` or HTTPS, so phone voice waits for Phase 4.
 
 ## 7. Startup and access
 
@@ -133,6 +138,6 @@ Local accounts with argon2 and HTTP-only cookies; per-user data isolation; uploa
 - [x] **Phase 0: Cleanup and foundations** (session 1, see [SESSION-01](docs/sessions/SESSION-01-phase0-foundations.md))
 - [~] **Phase 1: Core RAG** (session 2, see [SESSION-02](docs/sessions/SESSION-02-phase1-core-rag.md)). Retrieval gate met (hit@5 98.5% hybrid, 100% with reranker; target 85%) and refusal gate met on the 81-question set (13/14 strict, 14/14 by reading). **Not fully closed:** the < 3 s first-token target is missed (about 10 s on this GPU), faithfulness is only spot-checked, the 3B model comparison is blocked by a network TLS problem, OCR and Whisper fallback are not built.
 - [x] **Phase 2: API + dashboard** (session 3, see [SESSION-03](docs/sessions/SESSION-03-phase2-api-dashboard.md)). Exit gate met: upload → index → ask → delete works end to end, verified in a real browser (19/19 smoke checks) and by 168 automated tests. Known gaps: scanned-PDF OCR, a PDF page limit, no password reset or account management screen, the first-token latency from Phase 1 is unchanged.
-- [ ] Phase 3: Chat + voice (next)
+- [~] **Phase 3: Chat + voice** (session 4, see [SESSION-04](docs/sessions/SESSION-04-phase3-chat-voice.md)). Built and verified in a real browser (38/38 smoke checks, 251 automated tests): saved conversations, follow-up understanding, offline voice input, read-aloud, installable PWA with an offline screen. **Not closed:** the latency gate (first token < 3 s, first audio < 4 s) is still missed because the GPU reads prompts at about 130 tokens/s, and voice on a phone needs HTTPS (Phase 4). Latency work (adaptive k, prompt caching, flash attention) is not started; refusal on a larger independently written question set is not measured.
 - [ ] Phase 4: Deploy
 - [ ] Phase 5: Extras

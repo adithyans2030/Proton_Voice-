@@ -58,7 +58,7 @@ def test_phase1_database_is_upgraded_without_losing_data(tmp_path):
 
     con = sqlite3.connect(path)
     assert con.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 3
     assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     con.close()
 

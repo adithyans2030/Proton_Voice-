@@ -50,6 +50,19 @@ class Settings(BaseSettings):
     login_max_failures: int = 5  # failed logins per username+IP per 5 minutes
     warm_on_start: bool = True  # load the embedding model and the LLM in the background at startup
 
+    # How follow-up questions are searched: off | concat | llm (see app/rag/followup.py). "llm" found
+    # 100% of follow-ups AND left independent questions alone; it costs ~2 s, only on follow-ups.
+    followup_mode: str = "llm"
+    history_turns: int = 3  # earlier exchanges used to understand a follow-up
+
+    # Voice input, fully offline. base.en took ~1.5 s per spoken question; small.en is more accurate
+    # on rare technical terms but 5-8x slower on this CPU. Speaking is done by the browser.
+    voice_enabled: bool = True
+    stt_model: str = "base.en"
+    stt_threads: int = 4
+    max_audio_mb: int = 10
+    max_audio_seconds: int = 120
+
     embed_model: str = "BAAI/bge-small-en-v1.5"
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     use_reranker: bool = False

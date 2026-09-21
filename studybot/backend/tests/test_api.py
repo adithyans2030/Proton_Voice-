@@ -17,6 +17,7 @@ PASSWORD = "correct horse battery"
 
 @pytest.fixture
 def app(settings, embedder):
+    settings.followup_mode = "concat"  # deterministic: no model call to rewrite follow-ups in tests
     settings.min_dense_score = 0.0  # the hashing test embedder's cosines are not comparable to a real model's
     return create_app(settings, StudyBot(settings, embedder=embedder))
 
@@ -72,6 +73,11 @@ def sse(response) -> list[tuple[str, object]]:
         data = json.loads(next(ln[6:] for ln in lines if ln.startswith("data: ")))
         events.append((name, data))
     return events
+
+
+def event(events, name):
+    """The data of the first event called `name`."""
+    return next(data for n, data in events if n == name)
 
 
 # ---- auth --------------------------------------------------------------------------------
@@ -330,7 +336,7 @@ def test_users_cannot_see_touch_or_search_each_others_material(web, app, tmp_pat
     # same collection name, separate data; bob's searches never surface alice's document
     upload_ok(web, notes_pdf(tmp_path / "b.pdf").read_bytes(), name="Bob Notes.pdf")
     events = sse(web.post("/api/chat", json={"question": "interpolation bicubic pixels", "collections": ["cv"]}))
-    titles = {s["title"] for s in events[0][1]}
+    titles = {s["title"] for s in event(events, "sources")}
     assert "Alice Secret Notes" not in titles
 
     sign_in_as(web, "alice")
@@ -364,7 +370,7 @@ def test_chat_streams_sources_then_tokens_then_a_cleaned_final_answer(library, m
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
     events = sse(response)
     names = [n for n, _ in events]
-    assert names[0] == "sources" and names[-1] == "done" and set(names[1:-1]) == {"token"}
+    assert names[:2] == ["conversation", "sources"] and names[-1] == "done" and set(names[2:-1]) == {"token"}
     assert "".join(d["text"] for n, d in events if n == "token") == raw, "the stream is the raw model output"
 
     done = events[-1][1]
@@ -372,10 +378,10 @@ def test_chat_streams_sources_then_tokens_then_a_cleaned_final_answer(library, m
     assert done["cited"] == [1] and done["invalid_citations"] == 1
     assert not done["refused"] and not done["gated"] and not done["empty"]
 
-    (source,) = events[0][1]
+    (source,) = event(events, "sources")
     assert set(source) == {"n", "title", "type", "location", "url", "header", "snippet"}
     assert source["n"] == 1 and source["title"] == "Interpolation Notes" and len(source["snippet"]) <= 400
-    assert "uploads" not in json.dumps(events[0][1]), "no server paths in sources"
+    assert "uploads" not in json.dumps(event(events, "sources")), "no server paths in sources"
 
 
 def test_chat_flags_answers_that_are_only_citations(library, monkeypatch):
@@ -389,7 +395,7 @@ def test_low_relevance_questions_are_stopped_before_the_model_is_called(library,
     fake_llm(monkeypatch, "should never appear", calls)
     app.state.settings.min_dense_score = 0.99
     events = sse(library.post("/api/chat", json={"question": "what is the capital of France"}))
-    assert [n for n, _ in events] == ["sources", "done"]
+    assert [n for n, _ in events] == ["conversation", "sources", "done"]
     done = events[-1][1]
     assert done["gated"] and done["refused"] and "couldn't find" in done["text"] and calls == []
 

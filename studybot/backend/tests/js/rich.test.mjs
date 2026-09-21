@@ -59,3 +59,47 @@ test('empty and odd input never throws', () => {
   assert.deepEqual(parseRich(null), []);
   assert.doesNotThrow(() => parseRich('**unclosed and `unclosed and [1 and | | |\r\n\r\n```'));
 });
+
+import { speakable, splitSentences } from '../../app/static/rich.js';
+
+test('speech: citation markers, code, urls and markdown symbols are not read out', () => {
+  assert.equal(speakable('Bicubic uses **16 pixels** [1][2] and is smoother [3, 4].'), 'Bicubic uses 16 pixels and is smoother .');
+  assert.equal(speakable('Use `mlflow.log_param` here.'), 'Use mlflow.log param here.');  // underscores are read as spaces
+  assert.equal(speakable('See https://www.youtube.com/watch?v=abc for more'), 'See for more');
+  assert.equal(speakable('- first point\n- second point'), 'first point second point');
+  assert.equal(speakable('## Heading\n1. one\n2) two'), 'Heading one two');
+  assert.equal(speakable('| a | b |'), 'a b');
+});
+
+test('speech: code blocks are skipped and empty results are empty strings', () => {
+  assert.equal(speakable('Before\n```python\nprint("x")\n```\nAfter'), 'Before After');
+  assert.equal(speakable('```never closed\ncode'), '');
+  assert.equal(speakable('[1][2]'), '');
+  assert.equal(speakable('   '), '');
+  assert.equal(speakable(null), '');
+});
+
+test('sentences: finished sentences are separated from the unfinished tail', () => {
+  assert.deepEqual(splitSentences('First one. Second one! Third is unfin'), [['First one.', ' Second one!'], ' Third is unfin']);
+  assert.deepEqual(splitSentences('no end yet'), [[], 'no end yet']);
+  assert.deepEqual(splitSentences('line one\nline two'), [['line one\n'], 'line two']);
+});
+
+test('sentences: decimals and abbreviations inside a word are not split points', () => {
+  assert.deepEqual(splitSentences('It has 3.5 million pixels. Next'), [['It has 3.5 million pixels.'], ' Next']);
+  assert.deepEqual(splitSentences('A 4x4 grid'), [[], 'A 4x4 grid']);
+});
+
+test('sentences: streaming in small pieces yields the same sentences as one big piece', () => {
+  const text = 'Alpha is first. Beta is second! Gamma? Delta finishes here.\nEpsilon';
+  const spoken = [];
+  let buffer = '';
+  for (const piece of text.match(/.{1,4}/gs)) {
+    buffer += piece;
+    const [done, rest] = splitSentences(buffer);
+    spoken.push(...done);
+    buffer = rest;
+  }
+  spoken.push(buffer);
+  assert.equal(spoken.join(''), text, 'nothing is lost or duplicated');
+});

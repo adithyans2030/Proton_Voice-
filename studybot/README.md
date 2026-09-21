@@ -29,8 +29,27 @@ Each account has its own private library. Behind HTTPS (e.g. Tailscale) also set
 `STUDYBOT_COOKIE_SECURE=true`. Uploads are limited to `STUDYBOT_MAX_UPLOAD_MB` (default 100), the
 file type is decided from its contents, and it is stored under a random name.
 
+## Chat, voice and the phone app (Phase 3)
+
+- **Conversations are remembered.** Every chat is saved (History button, New chat button). A follow-up
+  such as "Which one is more sensitive to noise?" is rewritten into a standalone question before
+  searching, so it finds the right notes. `STUDYBOT_FOLLOWUP_MODE` is `llm` (best, about 1-2 s extra
+  on follow-ups only), `concat` (free, instant) or `off`.
+- **Ask by voice.** Press the microphone, speak, and stop talking: after 1.5 s of silence the
+  recording is sent, transcribed **offline on your PC** (faster-whisper `base.en`, about 1-2 s for a
+  short question), shown to you, and asked. The recording is deleted right after. The first use
+  downloads the 148 MB speech model once.
+- **Hear answers.** Tick *Read answers aloud* under the question box and pick a voice; answers are
+  spoken sentence by sentence as they stream, using your device's own voices (nothing is sent
+  anywhere). Untick *Send automatically after speaking* if you want to check the transcript first.
+- **Install it as an app.** In Chrome/Edge use *Install StudyBot*; on a phone use *Add to Home screen*.
+  If the PC is off you get a "Can't reach StudyBot" screen instead of a blank page.
+- **The microphone needs `http://localhost` or HTTPS.** It works on the PC now. It will not work from a
+  phone over plain `http://192.168.x.x`; that is solved by HTTPS through Tailscale in Phase 4.
+
 Browser smoke test (needs Playwright + Chromium, a fresh data folder, and Ollama running):
-`python e2e/ui_smoke.py --pdf C:\path\notes.pdf` (see the script for setup).
+`python e2e/ui_smoke.py --url http://127.0.0.1:8766 --pdf C:\path\notes.pdf --question "..." --follow-up "..." --voice-wav C:\path\question.wav`
+(38 checks; the wav is played to the browser as a fake microphone. See the script for setup.)
 
 ## Try it from the command line (Phase 1)
 
@@ -59,6 +78,7 @@ Supported now: `.pdf` (text-based; scanned PDFs are detected but OCR is not buil
 ```powershell
 python -m eval.run_retrieval --min-tokens 80 --rerank --show-misses   # hit@k, MRR, gate calibration
 python -m eval.run_llm --models gemma2:2b                             # answers, refusals, latency
+python -m eval.run_followups                                          # follow-up strategies: off / concat / llm
 ```
 
 The 81-question golden set is `backend/eval/golden.jsonl`; the source list is `eval/corpus.json`.
@@ -73,9 +93,10 @@ studybot/
 │   ├── app/
 │   │   ├── ingest/         # loaders (pdf, pptx, docx, youtube), chunker
 │   │   ├── rag/            # embed, store (SQLite+FTS5+vectors), retrieve, rerank, prompt, pipeline
-│   │   ├── core/           # accounts, job queue + worker, uploads, security, Ollama client
-│   │   ├── api/            # FastAPI routes: auth, library, jobs, chat, health
-│   │   ├── static/         # the dashboard (index.html, app.js, rich.js, style.css)
+│   │   ├── core/           # accounts, conversations, job queue + worker, uploads, security, Ollama client
+│   │   ├── voice/          # audio checks, offline speech-to-text
+│   │   ├── api/            # FastAPI routes: auth, library, jobs, chat, conversations, voice, health
+│   │   ├── static/         # the app (index.html, app.js, rich.js, style.css, manifest, sw.js, icons/)
 │   │   ├── cli.py
 │   │   └── config.py
 │   ├── eval/               # golden set + retrieval and LLM evaluation scripts
