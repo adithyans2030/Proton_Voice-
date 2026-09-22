@@ -139,5 +139,36 @@ Local accounts with argon2 and HTTP-only cookies; per-user data isolation; uploa
 - [~] **Phase 1: Core RAG** (session 2, see [SESSION-02](docs/sessions/SESSION-02-phase1-core-rag.md)). Retrieval gate met (hit@5 98.5% hybrid, 100% with reranker; target 85%) and refusal gate met on the 81-question set (13/14 strict, 14/14 by reading). **Not fully closed:** the < 3 s first-token target is missed (about 10 s on this GPU), faithfulness is only spot-checked, the 3B model comparison is blocked by a network TLS problem, OCR and Whisper fallback are not built.
 - [x] **Phase 2: API + dashboard** (session 3, see [SESSION-03](docs/sessions/SESSION-03-phase2-api-dashboard.md)). Exit gate met: upload → index → ask → delete works end to end, verified in a real browser (19/19 smoke checks) and by 168 automated tests. Known gaps: scanned-PDF OCR, a PDF page limit, no password reset or account management screen, the first-token latency from Phase 1 is unchanged.
 - [~] **Phase 3: Chat + voice** (session 4, see [SESSION-04](docs/sessions/SESSION-04-phase3-chat-voice.md)). Built and verified in a real browser (38/38 smoke checks, 251 automated tests): saved conversations, follow-up understanding, offline voice input, read-aloud, installable PWA with an offline screen. **Not closed:** the latency gate (first token < 3 s, first audio < 4 s) is still missed because the GPU reads prompts at about 130 tokens/s, and voice on a phone needs HTTPS (Phase 4). Latency work (adaptive k, prompt caching, flash attention) is not started; refusal on a larger independently written question set is not measured.
-- [ ] Phase 4: Deploy
+- [~] **Phase 4: Deploy.** Auto-start (Task Scheduler at login, no admin needed) and nightly database backups (SQLite online backup API, 14 kept) are built and verified against the real server and real database; structured logging added. **Not done:** Tailscale HTTPS — the part that lets a phone reach StudyBot at all and unlocks the phone microphone — needs the user to install Tailscale and sign in (an account/GUI step); everything else in Phase 4 is blocked on that address being available.
 - [ ] Phase 5: Extras
+
+## Frontend rewrite (React)
+
+Not part of the original phase plan — added after Phase 3 shipped, because the hand-rolled
+plain-JS dashboard "looks very basic." Built on its own branch (`frontend-react`) so the working
+Phase 0-3 site is never at risk; the FastAPI backend and its API are unchanged.
+
+- **Stack:** Vite + React 19 + TypeScript, Tailwind CSS v4 + shadcn/ui (Radix primitives),
+  TanStack Query, React Router, react-hook-form + zod, next-themes, Vitest + Testing Library,
+  Playwright (added when real screens exist to test). Dev server proxies `/api` straight to the
+  real backend (127.0.0.1:8000) instead of mocking a separate contract — the backend already
+  exists and is tested. Terminology matches the backend: "Subject" → **Collection**, "Thread" →
+  **Conversation**.
+- **Scope decision (2026-09-22):** Quiz, Flashcards, Summaries, a "general knowledge" toggle and a
+  pixel-level PDF source viewer were all considered and explicitly **dropped** — none exist in the
+  backend today, and the user chose to focus the whole rewrite on making today's real features
+  (chat, citations, library, voice, conversation history, PWA) excellent rather than build UI with
+  nothing behind it.
+- **Milestone A — tooling & design system (done, 2026-09-22):** project scaffolded; design tokens
+  (light/dark, system-by-default with a manual override) as CSS variables under shadcn's own
+  naming so every primitive works unmodified; every text/background token pairing checked
+  programmatically against WCAG AA 4.5:1 (22/22 pass — `tokens.contrast.test.ts`); 24 core
+  primitives added (button, input, dialog, sheet, command palette, etc.); dev-mode axe
+  accessibility checks wired in; a `/` foundations page substitutes for Storybook (dropped as
+  not worth the upkeep for one developer). Verified: `tsc --noEmit` clean, lint clean (only
+  known shadcn-vendor fast-refresh warnings), 22/22 unit tests pass, production build succeeds
+  (153 KB gzipped JS — inside the 180 KB budget, though that's one route; watch this as more
+  routes are added), and the dev proxy was confirmed live against the real `/api/health`.
+- **Milestones B-G (not started):** auth + routing, library/collections, chat streaming, voice +
+  read-aloud, PWA, then porting the 38-check smoke test and cutting over. See the frontend build
+  plan discussion for the full breakdown.
