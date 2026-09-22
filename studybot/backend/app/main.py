@@ -16,6 +16,7 @@ from app.core import security
 from app.core.accounts import Accounts, LoginLimiter
 from app.core.conversations import Conversations
 from app.core.jobs import JobQueue
+from app.core.logging_setup import configure_logging
 from app.core.ollama import chat_stream
 from app.core.worker import JobRunner
 from app.rag.pipeline import StudyBot
@@ -64,6 +65,7 @@ async def _warm_up(app: FastAPI, bot: StudyBot, settings: Settings, transcriber:
 def create_app(settings: Settings | None = None, bot: StudyBot | None = None,
                transcriber: Transcriber | None = None) -> FastAPI:
     settings = settings or Settings()
+    configure_logging(settings)
     bot = bot or StudyBot(settings)
     if transcriber is None and settings.voice_enabled:
         transcriber = Transcriber(settings.stt_model, settings.models_dir, settings.stt_threads)

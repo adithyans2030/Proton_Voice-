@@ -13,6 +13,21 @@ powershell -ExecutionPolicy Bypass -File scripts\run_dev.ps1 # API on http://127
 
 Check `/api/health` (liveness) and `/api/ready` (data dir, embedding model, Ollama, LLM pulled). API docs at `/docs`.
 
+## Running for real, and keeping it backed up (Phase 4)
+
+`run_dev.ps1` is for development (auto-reload, console visible). For everyday use:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1     # start at every login, restart on crash
+powershell -ExecutionPolicy Bypass -File scripts\install_backup_task.ps1  # back up the database nightly at 3 AM
+```
+
+Both register a per-user Task Scheduler task (no admin rights, no stored password — they only run
+while you are logged in). Undo either with the same command plus `-Uninstall`. Logs land in
+`%LOCALAPPDATA%\StudyBot\logs\` (`console.log` for start/stop events, `studybot.log` for the app's
+own messages); backups land in `%LOCALAPPDATA%\StudyBot\backups\` (the 14 most recent are kept). You
+can also run either script's underlying action by hand: `scripts\run.ps1`, `scripts\backup.ps1`.
+
 ## Use the web dashboard (Phase 2)
 
 Start the server (`scripts\run_dev.ps1`) and open <http://127.0.0.1:8000>.

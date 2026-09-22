@@ -5,6 +5,7 @@
     python -m app.cli ask "question" [-c COLLECTION ...] [--model NAME] [--no-gate]
     python -m app.cli list
     python -m app.cli delete <document-id>
+    python -m app.cli backup [--keep N]
 """
 import argparse
 import asyncio
@@ -12,6 +13,7 @@ import sys
 
 from app.config import Settings
 from app.core.accounts import Accounts
+from app.core.backup import backup_now
 from app.core.ollama import OllamaError
 from app.ingest.types import IngestError
 from app.rag import prompt
@@ -82,6 +84,12 @@ def _cmd_delete(bot: StudyBot, args) -> int:
     return 0 if deleted else 1
 
 
+def _cmd_backup(args) -> int:
+    dest = backup_now(Settings(), keep=args.keep)
+    print(f"backed up to {dest}" if dest else "nothing to back up yet (no database)")
+    return 0
+
+
 def resolve_user(bot: StudyBot, username: str | None) -> int:
     """Whose library the command line works on: the named user, else the owner (the first account,
     which adopted the collections made before accounts existed), else the pre-account local owner."""
@@ -131,7 +139,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("document_id", type=int)
     p.set_defaults(func=_cmd_delete)
 
+    p = sub.add_parser("backup", help="copy the database into the backups folder (safe while the server runs)")
+    p.add_argument("--keep", type=int, default=14, help="how many recent backups to keep (default 14)")
+    p.set_defaults(func=_cmd_backup, needs_bot=False)
+
     args = parser.parse_args(argv)
+    if not getattr(args, "needs_bot", True):  # backup only touches the database file; no need to load the models
+        return args.func(args)
     bot = StudyBot(Settings())
     try:
         args.user_id = resolve_user(bot, args.user)
