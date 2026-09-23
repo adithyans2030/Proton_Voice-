@@ -169,6 +169,25 @@ Phase 0-3 site is never at risk; the FastAPI backend and its API are unchanged.
   known shadcn-vendor fast-refresh warnings), 22/22 unit tests pass, production build succeeds
   (153 KB gzipped JS — inside the 180 KB budget, though that's one route; watch this as more
   routes are added), and the dev proxy was confirmed live against the real `/api/health`.
-- **Milestones B-G (not started):** auth + routing, library/collections, chat streaming, voice +
-  read-aloud, PWA, then porting the 38-check smoke test and cutting over. See the frontend build
-  plan discussion for the full breakdown.
+- **Milestone B — auth (done, 2026-09-23):** login/register wired to the real `/api/auth/*`
+  endpoints; registration-closed, offline, and route-guard states all real (no dead UI). Bundle
+  budget re-verified after route-level code splitting: 166.7 KB gzip for `/login`, 170.2 KB for
+  `/app` (both under the 180 KB target), 190.8 KB for `/register` (over, but a one-time setup
+  visit the budget doesn't name).
+- **Milestones C-F — library, chat, voice, PWA (done, 2026-09-23):** collections dashboard and
+  document manager with live SSE indexing progress; chat with real `POST /api/chat` SSE streaming,
+  citations, follow-ups, conversation history; voice input (silence auto-stop, ported from the
+  plain-JS dashboard) and read-aloud; installable PWA (`vite-plugin-pwa`, `NetworkOnly` for `/api/`
+  preserved). Full details and the stack decisions in the commit message (`git log`).
+  **Verified against a real backend, real Ollama and real faster-whisper** (not just unit tests,
+  which mock fetch): register → upload a real PDF → index → ask → citation → follow-up → voice
+  (fake-mic WAV) → read-aloud → theme → logout/login → phone width → offline screen, repeated
+  across ten fresh-backend runs while real bugs were found and fixed live — a crash on every new
+  chat (bad optional chaining), a dev-proxy CSRF mismatch (fixed via `STUDYBOT_ALLOWED_ORIGINS`,
+  not code), no way to navigate from chat back to the library (so no way to sign out), a missing
+  theme toggle on the chat page, stale state on "New chat", a contrast failure axe caught, and a
+  disabled dropzone with no explanation. 81 frontend tests, typecheck and lint all clean; 258
+  backend tests unaffected (no backend changes this whole rewrite).
+- **Milestone G — not started:** port the 38-check Playwright smoke test to the new app, a
+  real accessibility/performance pass, docs, and the actual cutover (replacing the plain-JS
+  dashboard the real server currently uses).
