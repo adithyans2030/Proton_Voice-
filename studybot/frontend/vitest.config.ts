@@ -13,5 +13,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: true,
+    // A fresh jsdom per test file was ~78% of total run time once the suite grew past a handful
+    // of files (Vitest's own advice for exactly this). Each test still gets its own module
+    // registry / mocked globals via vi.stubGlobal + afterEach cleanup, just not its own jsdom.
+    isolate: false,
   },
 })

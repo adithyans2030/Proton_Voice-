@@ -1,7 +1,9 @@
-/** The fixed, accessible palette a collection's color is chosen from (design principle: never let
- * a student pick an arbitrary color that might not read well as text-on-tint or fail contrast —
- * offer a curated set instead). Values live in tokens.css as --collection-*; this just names them
- * for a color picker and maps a name to its Tailwind class. */
+/** The fixed, accessible palette a collection's color is drawn from. There's no picker: the real
+ * `collections` table has no color column, so a chosen color would only live in this browser and
+ * silently vanish on another device — worse than not offering the choice at all. Instead each
+ * collection gets a color deterministically from its id (`colorForCollection`), which is stable,
+ * consistent everywhere the collection is shown, and needs nothing from the server. Values live
+ * in tokens.css as --collection-*. */
 export const COLLECTION_COLORS = [
   "indigo",
   "violet",
@@ -25,4 +27,8 @@ export function collectionColorVar(color: CollectionColor): string {
 
 export function isCollectionColor(value: string): value is CollectionColor {
   return (COLLECTION_COLORS as readonly string[]).includes(value)
+}
+
+export function colorForCollection(id: number): CollectionColor {
+  return COLLECTION_COLORS[id % COLLECTION_COLORS.length]
 }
