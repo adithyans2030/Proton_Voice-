@@ -18,10 +18,6 @@ venv/
 ProtonVoiceAssistant/data/context.json
 ProtonVoiceAssistant/data/email_config.json
 
-# StudyBot runtime data (normally lives in %LOCALAPPDATA%\StudyBot, outside the repo)
-studybot/data/
-studybot/.pytest_cache/
-
 # Crash / debug scratch output
 *.log
 crash_*.txt

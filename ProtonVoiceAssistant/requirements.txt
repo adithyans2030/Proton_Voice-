@@ -1,6 +1,6 @@
 # Legacy Proton/Jarvis voice assistant.
 # Versions match what is installed and working on the dev machine (Python 3.12).
-# The new StudyBot service has its own requirements in ../studybot/backend/.
+# StudyBot now lives in its own repository (github.com/adithyans2030/Study_Bot-).
 
 # Web / sockets
 flask==3.0.0
