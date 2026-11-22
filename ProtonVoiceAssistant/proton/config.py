@@ -1,0 +1,137 @@
+"""Settings, read from %LOCALAPPDATA%\\Proton\\config.toml (created with defaults on first run).
+
+Personal data (timers, to-dos, notes, calendar, logs, models) lives under the same folder, not in the
+repository and not in OneDrive. Override the folder with the PROTON_HOME environment variable.
+"""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_CONFIG = """\
+# Proton settings. Restart Proton after editing.
+
+[assistant]
+user_name = "Adi"            # how Proton addresses you; leave empty for no name
+voice = "David"              # an installed Windows voice: David, Zira or Hazel
+speech_rate = 1              # -10 (slow) .. 10 (fast)
+follow_up_seconds = 0        # >0: after answering, keep listening this long without the wake word
+                             # (like Alexa's Follow-Up Mode; off by default so room chatter isn't acted on)
+city = "Bangalore"           # default place for the weather
+
+[wake_word]
+threshold = 0.5              # 0..1; raise it if Proton wakes up by itself, lower it if it misses you
+
+[microphone]
+device = ""                  # part of the microphone's name; empty = Windows default
+
+[llm]
+model = "gemma2:2b"          # an Ollama model that fits in your GPU
+code_model = ""              # optional bigger model just for writing code (e.g. "llama3.1"); slower, better code
+url = "http://127.0.0.1:11434"
+
+[email]
+# Password is NOT stored here: run  python -m proton set-email-password
+# (for Gmail, use an App Password: Google Account -> Security -> App passwords)
+address = ""
+imap_server = "imap.gmail.com"
+smtp_server = "smtp.gmail.com"
+smtp_port = 587
+
+[email.contacts]
+# who "send an email to <name>" may go to, e.g.
+# mom = "someone@example.com"
+
+[smart_home.devices]
+# Each device needs an "on" and an "off" URL (an IFTTT webhook, a Home Assistant webhook,
+# or a local smart-plug API), e.g.
+# "bedroom light" = { on = "https://maker.ifttt.com/trigger/light_on/with/key/KEY", off = "https://..." }
+
+[apps.aliases]
+# extra names for apps, e.g.
+# browser = "Google Chrome"
+"""
+
+
+@dataclass
+class Settings:
+    home: Path
+    user_name: str = "Adi"
+    voice: str = "David"
+    speech_rate: int = 1
+    follow_up_seconds: float = 0.0
+    city: str = "Bangalore"
+    wake_threshold: float = 0.5
+    mic_device: str = ""
+    llm_model: str = "gemma2:2b"
+    llm_url: str = "http://127.0.0.1:11434"
+    code_model: str | None = None
+    email_address: str = ""
+    imap_server: str = "imap.gmail.com"
+    smtp_server: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    contacts: dict[str, str] = field(default_factory=dict)
+    devices: dict[str, dict[str, str]] = field(default_factory=dict)
+    app_aliases: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def models_dir(self) -> Path:
+        return self.home / "models"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.home / "data"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.home / "logs"
+
+    @property
+    def config_path(self) -> Path:
+        return self.home / "config.toml"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.home, self.models_dir, self.data_dir, self.logs_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+def default_home() -> Path:
+    env = os.environ.get("PROTON_HOME")
+    if env:
+        return Path(env)
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Proton"
+
+
+def load_settings(home: Path | None = None) -> Settings:
+    home = Path(home) if home else default_home()
+    settings = Settings(home=home)
+    settings.ensure_dirs()
+    if not settings.config_path.exists():
+        settings.config_path.write_text(DEFAULT_CONFIG, encoding="utf-8")
+    raw = tomllib.loads(settings.config_path.read_text(encoding="utf-8"))
+
+    a = raw.get("assistant", {})
+    settings.user_name = str(a.get("user_name", settings.user_name))
+    settings.voice = str(a.get("voice", settings.voice))
+    settings.speech_rate = int(a.get("speech_rate", settings.speech_rate))
+    settings.follow_up_seconds = float(a.get("follow_up_seconds", settings.follow_up_seconds))
+    settings.city = str(a.get("city", settings.city))
+    settings.wake_threshold = float(raw.get("wake_word", {}).get("threshold", settings.wake_threshold))
+    settings.mic_device = str(raw.get("microphone", {}).get("device", ""))
+    llm = raw.get("llm", {})
+    settings.llm_model = str(llm.get("model", settings.llm_model))
+    settings.llm_url = str(llm.get("url", settings.llm_url)).rstrip("/")
+    settings.code_model = str(llm.get("code_model", "")).strip() or None
+    em = raw.get("email", {})
+    settings.email_address = str(em.get("address", ""))
+    settings.imap_server = str(em.get("imap_server", settings.imap_server))
+    settings.smtp_server = str(em.get("smtp_server", settings.smtp_server))
+    settings.smtp_port = int(em.get("smtp_port", settings.smtp_port))
+    settings.contacts = {k.lower(): str(v) for k, v in em.get("contacts", {}).items()}
+    devices = raw.get("smart_home", {}).get("devices", {})
+    settings.devices = {k.lower(): {"on": str(v.get("on", "")), "off": str(v.get("off", ""))}
+                        for k, v in devices.items() if isinstance(v, dict)}
+    settings.app_aliases = {k.lower(): str(v) for k, v in raw.get("apps", {}).get("aliases", {}).items()}
+    return settings

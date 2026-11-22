@@ -1,245 +1,125 @@
-# JARVIS - Just A Rather Very Intelligent System
+# Proton — a local, Alexa-style voice assistant for Windows
 
-A comprehensive AI-powered voice assistant inspired by Iron Man's JARVIS, built with Python, Flask, and Machine Learning.
+Say **"Hey Jarvis"**, then ask. Proton runs on your own PC: the wake word, speech recognition,
+understanding, the AI and the voice all work offline. The internet is used only when you ask for
+something that needs it (weather, web search, Wikipedia, YouTube, email, smart-home webhooks).
 
-## 🚀 Features
-
-### Core Capabilities
-- **Voice Recognition**: Advanced speech-to-text using Google Speech Recognition and browser-based Web Speech API
-- **ML-Powered Intent Classification**: Machine learning model for understanding user commands
-- **Natural Language Processing**: Context-aware conversations with OpenAI GPT integration
-- **Wake Word Detection**: Activate with "Hey Jarvis" or "Hey Proton"
-
-### Daily Work Automation
-
-#### 📧 Email Management
-- Check and read emails
-- Send emails via voice commands
-- Email configuration and management
-
-#### 📅 Calendar & Scheduling
-- View today's events and upcoming schedule
-- Add events and meetings
-- Set reminders with custom timing
-- View pending reminders
-
-#### 📝 File & Note Management
-- Create, read, and delete notes
-- Search for files on your system
-- Get file information
-- Organize your digital workspace
-
-#### 💻 System Monitoring
-- Real-time CPU, memory, and disk usage
-- System health diagnostics
-- Running processes monitoring
-- Battery status tracking
-- Network statistics
-
-#### 🎵 Media & Entertainment
-- Play music on YouTube
-- Control system volume
-- Change desktop wallpapers
-
-#### 🔧 System Control
-- Bluetooth device management
-- System shutdown/restart
-- Application launching
-- Weather information
-- Wikipedia searches
-
-#### 🧠 Context & Memory
-- Conversation history tracking
-- User preference memory
-- Context-aware responses
-- Personalized interactions
-
-## 📋 Requirements
-
-- Python 3.8 or higher
-- Windows 10/11 (primary support)
-- Microphone for voice input
-- Internet connection for some features
-
-## 🛠️ Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd ProtonVoiceAssistant
-   ```
-
-2. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **Train the ML intent model** (first time setup)
-   ```bash
-   cd ProtonVoiceAssistant
-   python intent_model.py
-   ```
-
-4. **Configure OpenAI API** (optional, for advanced conversations)
-   ```bash
-   # Windows PowerShell
-   $env:OPENAI_API_KEY = "your-api-key-here"
-   
-   # Or set it permanently in system environment variables
-   ```
-
-5. **Configure Email** (optional)
-   - The assistant will prompt you to set up email credentials when needed
-   - Supports Gmail and other IMAP/SMTP services
-
-## 🎯 Usage
-
-1. **Start the server**
-   ```bash
-   python app.py
-   ```
-
-2. **Open your browser**
-   - Navigate to `http://localhost:5000`
-   - Click "Start Assistant"
-   - Click "Start Listening"
-
-3. **Voice Commands**
-   - Say "Hey Jarvis" or "Hey Proton" to activate (if wake word detection is enabled)
-   - Or use the browser's built-in speech recognition
-   - Try commands like:
-     - "What's on my calendar today?"
-     - "Check my emails"
-     - "Create a note shopping list with milk and eggs"
-     - "Set a reminder to call mom in 30 minutes"
-     - "What's my system status?"
-     - "Play some music"
-
-## 📁 Project Structure
+## How it works (the same pipeline a smart speaker uses)
 
 ```
-ProtonVoiceAssistant/
-├── app.py                      # Flask server and Socket.IO
-├── assistant.py                # Main assistant logic
-├── intent_model.py             # ML intent classification
-├── requirements.txt            # Python dependencies
-├── jarvis_modules/             # Feature modules
-│   ├── email_manager.py        # Email handling
-│   ├── calendar_manager.py     # Calendar & reminders
-│   ├── file_manager.py         # File operations
-│   ├── system_monitor.py       # System monitoring
-│   └── context_memory.py       # Context & memory
-├── templates/
-│   └── index.html              # Web UI
-├── models/                     # ML models (auto-generated)
-└── data/                       # User data (auto-generated)
-    ├── email_config.json
-    ├── calendar_events.json
-    ├── reminders.json
-    ├── context.json
-    └── notes/
+ microphone ──▶ wake word ──▶ record until you stop ──▶ speech-to-text ──▶ understand ──▶ skill ──▶ speak
+ (always on)   openWakeWord    Silero voice detector     faster-whisper      rules, then     timers,    Windows
+               "hey jarvis"    (0.8 s of silence ends)   base.en, offline    local LLM       PC, web…   voices
 ```
 
-## 🎨 Example Commands
+| Stage | What Proton uses | Notes |
+|---|---|---|
+| Wake word | openWakeWord `hey_jarvis` (on-device) | Nothing leaves the PC until the wake word is heard, and even then only locally. |
+| End of speech | Silero VAD | Listens up to 5 s for you to start; stops 0.8 s after you finish (15 s max). |
+| Speech-to-text | faster-whisper `base.en`, CPU, int8 | About 1.1 s for a short command on this PC. |
+| Understanding | 1) fixed phrase rules (instant, exact numbers) 2) local LLM (Ollama `gemma2:2b`) | The LLM only *rewrites* odd requests into a standard command; it never runs anything itself. |
+| Dialog | follow-up questions ("For how long?"), yes/no confirmations, "repeat that", chat memory | Risky actions (shutdown, restart, sleep, sending email, clearing lists) always ask first. |
+| Speech | Windows voices (SAPI: David, Zira, Hazel) | Say "Hey Jarvis" while it talks to interrupt (barge-in). |
 
-### Calendar & Reminders
-- "What's on my calendar today?"
-- "Add event team meeting on 2024-12-25 at 2:00 PM"
-- "Set a reminder to take medicine in 30 minutes"
-- "What reminders do I have?"
+## Setup
 
-### Email
-- "Check my emails"
-- "Read my latest email"
-- "Send email to john@example.com subject meeting body see you at 3pm"
+In PowerShell, from the `ProtonVoiceAssistant` folder:
 
-### Notes & Files
-- "Create note shopping list with milk eggs and bread"
-- "List my notes"
-- "Read note shopping list"
-- "Search for files presentation"
-
-### System
-- "System status"
-- "Check system health"
-- "What's my CPU usage?"
-- "Show running processes"
-
-### General
-- "What time is it?"
-- "What's the weather?"
-- "Play despacito"
-- "Tell me a joke"
-
-## 🔧 Configuration
-
-### Email Setup
-When you first use email features, the assistant will guide you through setup. You'll need:
-- Email address
-- App password (for Gmail, use App Passwords)
-
-### Wake Word Detection
-Wake word detection can be toggled in `assistant.py`:
-```python
-wake_word_detection = True  # Set to False to disable
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1             # venv + models in %LOCALAPPDATA%\Proton
+$py = "$env:LOCALAPPDATA\Proton\venv\Scripts\python.exe"
+& $py -m proton mic-test              # check it hears "Hey Jarvis"
+..\start_proton.bat                   # start with the desktop robot
+& $py -m proton autostart install     # start at every login
 ```
 
-## 🤖 AI/ML Features
+(In Command Prompt instead, write the path as `%LOCALAPPDATA%\Proton\venv\Scripts\python.exe` without `&`.)
+The remaining commands below assume `$py` is set as above.
 
-### Intent Classification
-- Uses scikit-learn with TF-IDF vectorization
-- Logistic Regression classifier
-- Trained on diverse command examples
-- Confidence threshold: 50%
+For conversation and the smarter understanding, install [Ollama](https://ollama.com) with `gemma2:2b`
+(fits a 4 GB GPU). Without it, every fixed command still works; questions get a polite "not running".
+Proton starts Ollama itself whenever it isn't running (at start-up, after waking from sleep, after a
+crash or an Ollama update), so you never need to start it by hand.
 
-### Natural Language Understanding
-- Context-aware conversations
-- Conversation history tracking
-- User preference learning
-- Fallback to OpenAI GPT for complex queries
+Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 
-## 🐛 Troubleshooting
+## Things to say (after "Hey Jarvis")
 
-### Microphone Issues
-- Check microphone permissions in Windows settings
-- Try using browser-based speech recognition (more reliable)
+| | Examples |
+|---|---|
+| Time | what time is it · what's the date |
+| Timers | set a timer for 10 minutes · set a pasta timer for 12 minutes · how much time is left · cancel the timer |
+| Alarms | wake me up at 7 am · set an alarm for 6:30 tomorrow · set an alarm in 20 minutes · what alarms do I have |
+| Reminders | remind me to call mom in 20 minutes · remind me at 5 pm to submit the assignment · don't let me forget to water the plants tomorrow at 8 am · what are my reminders |
+| To-do & notes | add milk to my shopping list · what's on my to-do list · mark milk as done · take a note that… · jot down that… · read my notes |
+| Volume & media | volume up · set the volume to 30 percent · mute · next song · pause · play Believer by Imagine Dragons |
+| Screen | set brightness to 70 · dim the screen · take a screenshot · what am I looking at · read my clipboard |
+| Apps & sites | open Chrome · open YouTube · launch Visual Studio Code · close Notepad · close this window |
+| PC | lock the computer · battery · how's my computer doing · shut down / restart the computer (asks first) · cancel the shutdown |
+| Online | what's the weather · will it rain tomorrow · weather in Mumbai · search for … · look up Alan Turing on Wikipedia |
+| Email | check my email · send an email to mom saying I'll be late (read back and confirmed before sending) |
+| Calendar | what's on my calendar today / this week · add dentist appointment to my calendar on Monday at 10 am |
+| Smart home | turn on the bedroom light · turn the fan off |
+| Briefing | good morning · brief me · what's my day like (time, weather, calendar, reminders, to-dos, email) |
+| Maths | what's 25 times 4 · 15 percent of 2400 · square root of 144 · convert 5 km to miles · 100 dollars to rupees · flip a coin · roll a dice |
+| Writing | write a leave letter to my manager (opens in Notepad) · write hello world in notepad · type Dear sir… (types into the active window) · copy that |
+| Code | write a Python script that renames files (opens in VS Code) · create a website for my bakery · run it (always asks first) |
+| Windows | turn on dark mode · turn off wifi · turn on bluetooth · empty the recycle bin (asks first) · minimise all windows · switch to Chrome · log off (asks first) |
+| Files & system | find my file called resume · what's my IP address · am I connected · how long has my PC been on · what's using my memory |
+| News & web | what's the news · latest news about cricket · search YouTube for lofi · google best laptops · open the BBC website |
+| Chat | why is the sky blue · tell me a joke · and when was it written? (follow-ups keep context) |
+| Control | stop · never mind · say that again · what can you do · stop listening (mic off until Resume) |
 
-### Model Not Found
-- Run `python intent_model.py` to train the model
-- Ensure `models/` directory exists
+When an alarm or timer rings, say **"Hey Jarvis"** (or "Hey Jarvis, stop"). Timers, alarms and
+reminders survive restarts; anything that came due while the PC was off is announced at start-up.
 
-### Email Not Working
-- Verify email credentials
-- For Gmail, enable "Less secure app access" or use App Passwords
-- Check IMAP/SMTP server settings
+## Settings
 
-### Import Errors
-- Ensure all dependencies are installed: `pip install -r requirements.txt`
-- Check Python version (3.8+)
+`%LOCALAPPDATA%\Proton\config.toml` (created on first run; restart Proton after editing):
+your name, voice, speech rate, default city, wake-word sensitivity, microphone, LLM model,
+email account and contacts, smart-home device URLs, extra app names.
 
-## 📝 License
+- **Email:** set `address`, add `[email.contacts]`, then run `& $py -m proton set-email-password`
+  (stored in Windows Credential Manager, never in a file). Gmail needs an App Password.
+- **Smart home:** each device needs an `on` and `off` URL — an IFTTT webhook, a Home Assistant
+  webhook, or a local smart-plug API.
+- **Follow-up mode:** `follow_up_seconds = 6` keeps listening after each answer without the wake
+  word (off by default, so conversation in the room isn't acted on).
 
-This project is for educational and personal use.
+## Privacy and safety
 
-## 🙏 Acknowledgments
+- Audio is processed in memory and never saved. Data (timers, lists, notes, calendar, logs) lives in
+  `%LOCALAPPDATA%\Proton`, outside this repository and outside OneDrive.
+- Proton cannot run arbitrary commands: apps open by their Start-menu entry, sites in your browser,
+  windows close politely (apps can still ask to save). HTTPS certificates are always checked.
+- Online requests carry a generic User-Agent and nothing personal.
 
-- Inspired by JARVIS from Iron Man
-- Built with Flask, Socket.IO, and scikit-learn
-- Uses OpenAI GPT for advanced conversations
+## Other modes
 
-## 🔮 Future Enhancements
+```powershell
+& $py -m proton headless            # no robot; status in the console
+& $py -m proton text                # type instead of speaking (add --speak to hear replies)
+& $py -m proton simulate file.wav   # whole pipeline on a 16 kHz mono recording (uses a scratch data folder)
+& $py -m proton mic-test            # live wake-word and speech levels
+```
 
-- [ ] Multi-language support
-- [ ] Smart home integration
-- [ ] Advanced task automation
-- [ ] Voice cloning for responses
-- [ ] Mobile app companion
-- [ ] Cloud sync for data
-- [ ] Advanced ML models (BERT, transformers)
-- [ ] Real-time collaboration features
+## Development
 
----
+```powershell
+& $py -m pytest                     # 259 tests, no microphone or network needed
+& $py scripts\eval_llm.py           # LLM fallback check (needs Ollama)
+```
 
-**Built with ❤️ for productivity and automation**
+Code: `proton/` — `engine.py` (voice loop), `audio.py`, `tts.py`, `dialog.py`, `nlu/` (parsing and
+rules), `llm.py`, `scheduler.py`, `skills/` (one module per area), `windows.py` (everything that
+touches Windows). The robot is `ui/overlay.py`.
 
+## Known limits
 
+- The wake word is "Hey Jarvis" (a ready-made model). Another name needs a custom openWakeWord model.
+- The Windows voices sound robotic next to Alexa; a neural offline voice (e.g. Kokoro) is a possible upgrade.
+- `gemma2:2b` is small: on unusual phrasing it is right about 4 times in 5 and takes about 3 s;
+  common phrasings skip it entirely. A 3B model would be better but needs Ollama downloads to work.
+- On an 8 GB PC, start-up takes 10–30 s depending on free memory.
+- Speaker audio played into this laptop's microphone array is filtered out by its echo cancellation,
+  so only a real voice can test the microphone end to end (use `mic-test`).

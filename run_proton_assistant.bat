@@ -1,4 +1,4 @@
 @echo off
-cd /d "C:\Users\adith\OneDrive\Desktop\ProtonVoiceAssistant\ProtonVoiceAssistant"
-echo Starting Proton Assistant...
-"C:\Users\adith\AppData\Local\Programs\Python\Python312\python.exe" proton_desktop.py
+rem Start Proton with the desktop robot (status messages in this window).
+cd /d "%~dp0ProtonVoiceAssistant"
+"%LOCALAPPDATA%\Proton\venv\Scripts\python.exe" -m proton headless

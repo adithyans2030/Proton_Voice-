@@ -1,51 +1,63 @@
 """
-Proton Desktop Overlay — Cute Space-Mouse Robot Mascot
-Transparent background, no title bar, always on top.
-Chibi-style character with round space helmet, white suit, expressive face.
+Proton desktop overlay: a chibi armoured-robot mascot (red and gold armour, glowing visor and chest core).
+Transparent background, no title bar, always on top. Drag it anywhere; right-click for Pause / Resume / Exit.
+
+States: idle (hovers on boot thrusters, blinks), listening (raises a glowing palm), thinking (amber visor
+scan), speaking (eyes and chest core pulse, gestures), sleeping (lands, lights off).
+
+Drawn in "design units" (220 x 330) and scaled to the screen's DPI, so it stays sharp at 125-200 % scaling.
 """
-import tkinter as tk
+import ctypes
 import math
 import queue
+import tkinter as tk
 
 STATE_IDLE      = "idle"
 STATE_LISTENING = "listening"
 STATE_THINKING  = "thinking"
 STATE_SPEAKING  = "speaking"
 STATE_SLEEPING  = "sleeping"
+STATE_LEAVING   = "leaving"   # Exit: crouch, ignite, fly off the top of the screen
 
-# Transparent key colour (will be invisible on screen)
-TRANSPARENT = "#ff00fe"
+CROUCH_FRAMES = 8             # 40 ms each
+MAX_LEAVE_FRAMES = 90         # safety cap (3.6 s) in case the window can't move
 
-# Palette
-C_HELMET_OUTER = "#c8d8f0"   # light silver-blue helmet
-C_HELMET_INNER = "#9ab8d8"   # helmet mid ring
-C_VISOR        = "#101820"   # dark visor face
-C_VISOR_GLOSS  = "#1e3048"   # gloss on visor
-C_EAR          = "#b0c8e0"   # mouse ears
-C_EAR_INNER    = "#e8d0e0"   # inner ear pink
-C_SUIT         = "#e8eef8"   # white suit
-C_SUIT_SHADE   = "#c8d4e8"   # suit shading
-C_SUIT_DETAIL  = "#a0b8d0"   # suit detail lines
-C_BOOT         = "#90a8c0"   # boots/joints
-C_TAIL         = "#a0b8c8"   # tail
-C_EYE_CLOSED   = "#f0f0f0"   # eye slits when happy/idle
-C_GLOW_BLUE    = "#40c8ff"   # active glow
-C_GLOW_GREEN   = "#00ffb3"   # speaking glow
-C_GLOW_PURPLE  = "#c060ff"   # thinking glow
-C_GLOW_WHITE   = "#ffffff"   # antenna light
+TRANSPARENT = "#ff00fe"   # this colour becomes see-through on screen
+
+RED, RED_DARK, RED_LIGHT = "#c8102e", "#6e0a19", "#ff5a66"
+GOLD, GOLD_DARK, GOLD_LIGHT = "#d9a441", "#8a5c18", "#f6d488"
+METAL = "#2b2f36"
+CYAN, WHITE, AMBER, OFF = "#7fe9ff", "#ffffff", "#ffb347", "#3a4048"
+BUBBLE_BG = "#1a0b0e"
+
+
+def _mix(a: str, b: str, f: float) -> str:
+    """Blend colour a towards b by f (0..1)."""
+    f = max(0.0, min(1.0, f))
+    ca = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    cb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * f):02x}" for x, y in zip(ca, cb))
+
+
+def _dpi_aware() -> None:
+    """Draw at real screen pixels instead of letting Windows stretch (and blur) the window."""
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 
 
 class ProtonOverlay:
-    """
-    Transparent floating robot window.
-    Chibi space-mouse character, no background panel.
-    """
-
-    WIN_W  = 180
-    WIN_H  = 280
-    MARGIN = 24   # from screen edge
+    WIN_W = 220          # design units
+    WIN_H = 330
+    MARGIN = 24
+    BUBBLE_BOTTOM = 112  # speech bubble lives above this line, the robot below it
 
     def __init__(self):
+        _dpi_aware()
         self.root = tk.Tk()
         self.root.title("Proton")
         self.root.overrideredirect(True)
@@ -53,54 +65,44 @@ class ProtonOverlay:
         self.root.configure(bg=TRANSPARENT)
         self.root.attributes("-transparentcolor", TRANSPARENT)
         self.root.resizable(False, False)
+        self.k = max(1.0, self.root.winfo_fpixels("1i") / 96.0)   # 1.0 at 100 %, 1.5 at 150 % ...
+        self.width, self.height = round(self.WIN_W * self.k), round(self.WIN_H * self.k)
 
-        self._state    = STATE_IDLE
-        self._tick     = 0
-        self._text     = ""
+        self._state = STATE_IDLE
+        self._tick = 0
+        self._text = ""
         self._ui_queue = queue.Queue()
         self._hide_timer = None
+        self.dy = 0.0
+        self._leave_start = 0        # tick when Exit was chosen
+        self._leave_from = (0, 0)    # window position at that moment
 
-        self.canvas = tk.Canvas(
-            self.root,
-            width=self.WIN_W, height=self.WIN_H,
-            bg=TRANSPARENT, highlightthickness=0
-        )
+        self.canvas = tk.Canvas(self.root, width=self.width, height=self.height, bg=TRANSPARENT, highlightthickness=0)
         self.canvas.pack()
 
-        # Position bottom-right
         self.root.update_idletasks()
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        x  = sw - self.WIN_W - self.MARGIN
-        y  = sh - self.WIN_H - self.MARGIN - 48
-        self.root.geometry(f"{self.WIN_W}x{self.WIN_H}+{x}+{y}")
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        m = round(self.MARGIN * self.k)
+        self.root.geometry(f"{self.width}x{self.height}+{sw - self.width - m}+{sh - self.height - m - round(48 * self.k)}")
 
-        # Right-click menu
-        self._menu = tk.Menu(
-            self.root, tearoff=0,
-            bg="#0d1117", fg="#d0e8ff",
-            activebackground="#1e3a5f", activeforeground="white",
-            font=("Segoe UI", 10)
-        )
-        self._menu.add_command(label="⏸  Pause",  command=self._on_pause)
+        self._menu = tk.Menu(self.root, tearoff=0, bg="#14090b", fg="#ffe6c0",
+                             activebackground="#7a1020", activeforeground="white", font=("Segoe UI", 10))
+        self._menu.add_command(label="⏸  Pause", command=self._on_pause)
         self._menu.add_command(label="▶  Resume", command=self._on_resume)
         self._menu.add_separator()
-        self._menu.add_command(label="✕  Exit",   command=self._on_exit)
+        self._menu.add_command(label="✕  Exit", command=self._on_exit)
         self.canvas.bind("<Button-3>", self._show_menu)
-
-        # Drag support
-        self.canvas.bind("<ButtonPress-1>",  self._drag_start)
-        self.canvas.bind("<B1-Motion>",      self._drag_move)
+        self.canvas.bind("<ButtonPress-1>", self._drag_start)
+        self.canvas.bind("<B1-Motion>", self._drag_move)
         self._drag_x = self._drag_y = 0
 
-        # Public callbacks
-        self.pause_callback  = None
+        self.pause_callback = None
         self.resume_callback = None
-        self.exit_callback   = None
+        self.exit_callback = None
 
         self._animate()
 
-    # ── Public API ────────────────────────────────────────────────────────────
+    # ── Public API (called from any thread) ──────────────────────────────────
 
     def set_state(self, state: str):
         self._ui_queue.put(("state", state))
@@ -123,341 +125,259 @@ class ProtonOverlay:
         except Exception:
             pass
 
-    # ── Queue ─────────────────────────────────────────────────────────────────
+    # ── Queue / animation loop ───────────────────────────────────────────────
 
     def _process_queue(self):
         try:
             while True:
                 msg = self._ui_queue.get_nowait()
-                cmd = msg[0]
-                if cmd == "state":
+                if self._state == STATE_LEAVING:
+                    continue                 # already taking off; ignore late updates
+                if msg[0] == "state":
                     self._state = msg[1]
-                    if self._state in (STATE_IDLE, STATE_SLEEPING):
-                        self._text = ""
-                elif cmd == "text":
+                elif msg[0] == "text":
                     self._text = msg[1]
                     if self._hide_timer:
                         self.root.after_cancel(self._hide_timer)
-                    delay = int(msg[2] * 1000) if len(msg) > 2 else 8000
-                    self._hide_timer = self.root.after(delay, self._expire_text)
-                elif cmd == "idle":
-                    self._text  = ""
-                    self._state = STATE_IDLE
+                    self._hide_timer = self.root.after(int(msg[2] * 1000), self._expire_text)
+                elif msg[0] == "idle":
+                    self._text, self._state = "", STATE_IDLE
         except queue.Empty:
             pass
 
     def _expire_text(self):
-        self._text  = ""
-        self._state = STATE_IDLE
-
-    # ── Animation ─────────────────────────────────────────────────────────────
+        self._text = ""
+        self._hide_timer = None
 
     def _animate(self):
         self._process_queue()
         self._tick += 1
+        if self._state == STATE_LEAVING and self._fly():
+            self.stop()
+            return
         self._draw(self._tick)
         self.root.after(40, self._animate)
 
-    # ── Draw ──────────────────────────────────────────────────────────────────
+    def _fly(self) -> bool:
+        """Move the window up with growing speed after a short crouch. True once it is off screen."""
+        phase = self._tick - self._leave_start
+        if phase <= CROUCH_FRAMES:
+            return False
+        lift = 0.9 * (phase - CROUCH_FRAMES) ** 2 * self.k      # accelerating climb, in pixels
+        x, y = self._leave_from
+        top = round(y - lift)
+        self.root.geometry(f"+{x}+{top}")
+        return top + self.height < 0 or phase > MAX_LEAVE_FRAMES
+
+    # ── Drawing helpers (design units in, screen pixels out) ─────────────────
+
+    def P(self, x, y):
+        return self.width / 2 + x * self.k, (y + self.dy) * self.k
+
+    def W(self, n):
+        return max(1, round(n * self.k))
+
+    def _poly(self, c, pts, fill, outline="", width=2, smooth=True):
+        flat = [v for x, y in pts for v in self.P(x, y)]
+        c.create_polygon(flat, fill=fill, outline=outline, width=self.W(width), smooth=smooth)
+
+    def _oval(self, c, x, y, r, fill, outline="", width=1):
+        X, Y = self.P(x, y)
+        r *= self.k
+        c.create_oval(X - r, Y - r, X + r, Y + r, fill=fill, outline=outline, width=self.W(width))
+
+    def _line(self, c, a, b, colour, width, round_cap=False):
+        c.create_line(*self.P(*a), *self.P(*b), fill=colour, width=self.W(width),
+                      capstyle=tk.ROUND if round_cap else tk.BUTT)
+
+    def _seg(self, c, a, b, colour, width):
+        """An armour segment: a thick rounded line with a darker rim."""
+        self._line(c, a, b, _mix(colour, "#000000", 0.45), width + 3, True)
+        self._line(c, a, b, colour, width, True)
+
+    # ── The robot ────────────────────────────────────────────────────────────
 
     def _draw(self, t):
         c = self.canvas
         c.delete("all")
-
         s = self._state
-        cx = self.WIN_W // 2   # horizontal centre = 90
+        amp, speed = {STATE_IDLE: (3, 0.06), STATE_LISTENING: (2, 0.10), STATE_THINKING: (2, 0.05),
+                      STATE_SPEAKING: (3, 0.12), STATE_SLEEPING: (0, 0), STATE_LEAVING: (0, 0)}.get(s, (3, 0.06))
+        self.dy = math.sin(t * speed) * amp + (6 if s == STATE_SLEEPING else 0)
+        if s == STATE_LEAVING:
+            phase = t - self._leave_start
+            # crouch, then spring up inside the window so the flames have room below
+            self.dy = 5 * math.sin(math.pi * phase / CROUCH_FRAMES) if phase <= CROUCH_FRAMES else \
+                -min(28, (phase - CROUCH_FRAMES) * 5)
 
-        # ── Vertical bob ──────────────────────────────────────────────────────
-        bob_amp = {
-            STATE_IDLE:      2.5,
-            STATE_SLEEPING:  1.0,
-            STATE_LISTENING: 4.0,
-            STATE_THINKING:  2.0,
-            STATE_SPEAKING:  5.0,
-        }.get(s, 2)
-        bob_speed = {
-            STATE_IDLE:      0.04,
-            STATE_SLEEPING:  0.015,
-            STATE_LISTENING: 0.10,
-            STATE_THINKING:  0.07,
-            STATE_SPEAKING:  0.18,
-        }.get(s, 0.04)
-        dy = math.sin(t * bob_speed) * bob_amp
-
-        # ── Glow colour ───────────────────────────────────────────────────────
-        glow = {
-            STATE_IDLE:      C_GLOW_BLUE,
-            STATE_SLEEPING:  "#204060",
-            STATE_LISTENING: C_GLOW_BLUE,
-            STATE_THINKING:  C_GLOW_PURPLE,
-            STATE_SPEAKING:  C_GLOW_GREEN,
-        }.get(s, C_GLOW_BLUE)
-
-        # ── State ring under character ─────────────────────────────────────
-        if s in (STATE_LISTENING, STATE_SPEAKING, STATE_THINKING):
-            pulse = abs(math.sin(t * 0.12))
-            rr = 38 + pulse * 12
-            ry = 230 + dy
-            for i in range(4, 0, -1):
-                alpha_col = self._dim(glow, 0.12 * i)
-                c.create_oval(cx - rr - i*4, ry - (rr+i*4)//4,
-                              cx + rr + i*4, ry + (rr+i*4)//4,
-                              fill="", outline=alpha_col, width=1)
-
-        # ── Tail ──────────────────────────────────────────────────────────────
-        tail_swing = math.sin(t * 0.08) * 15
-        c.create_line(cx + 28, 210 + dy,
-                      cx + 55, 230 + dy + tail_swing,
-                      cx + 48, 248 + dy + tail_swing,
-                      fill=C_TAIL, width=4, smooth=True)
-
-        # ── Legs / boots ──────────────────────────────────────────────────────
-        walk = math.sin(t * 0.14) * 5 if s == STATE_SPEAKING else 0
-        self._draw_leg(c, cx - 18, 215 + dy + walk, -walk * 0.3)
-        self._draw_leg(c, cx + 18, 215 + dy - walk,  walk * 0.3)
-
-        # ── Body (suit) ───────────────────────────────────────────────────────
-        self._draw_body(c, cx, 175 + dy, s, t)
-
-        # ── Arms ──────────────────────────────────────────────────────────────
-        arm_swing = math.sin(t * 0.15) * 8 if s == STATE_SPEAKING else 0
-        self._draw_arm(c, cx - 38, 180 + dy, "left",  arm_swing)
-        self._draw_arm(c, cx + 38, 180 + dy, "right", -arm_swing)
-
-        # ── Helmet ────────────────────────────────────────────────────────────
-        self._draw_helmet(c, cx, 110 + dy, s, t, glow)
-
-        # ── Antenna ───────────────────────────────────────────────────────────
-        self._draw_antenna(c, cx, 65 + dy, s, t, glow)
-
-        # ── Mouse ears ────────────────────────────────────────────────────────
-        self._draw_ear(c, cx - 44, 75 + dy, "left")
-        self._draw_ear(c, cx + 44, 75 + dy, "right")
-
-        # ── Speech bubble (above head) ────────────────────────────────────────
-        if self._text:
-            self._draw_bubble(c, cx, 30 + dy)
-
-    # ── Sub-drawers ───────────────────────────────────────────────────────────
-
-    def _draw_antenna(self, c, cx, top_y, s, t, glow):
-        # Stick
-        c.create_line(cx, top_y + 12, cx, top_y - 10, fill=C_SUIT_DETAIL, width=3)
-        # Ball
-        pulse = 0.5 + 0.5 * math.sin(t * 0.18)
-        br = 7 + int(pulse * 4)
-        # Glow rings
-        if s not in (STATE_SLEEPING,):
-            for i in range(3, 0, -1):
-                c.create_oval(cx - br - i*3, top_y - 10 - br - i*3,
-                              cx + br + i*3, top_y - 10 + br + i*3,
-                              fill="", outline=glow, width=1)
-        bc = glow if s != STATE_SLEEPING else "#1a2a3a"
-        c.create_oval(cx - br, top_y - 10 - br, cx + br, top_y - 10 + br,
-                      fill=bc, outline=C_GLOW_WHITE, width=1)
-
-    def _draw_ear(self, c, ex, ey, side):
-        # Outer ear
-        c.create_oval(ex - 16, ey - 16, ex + 16, ey + 16,
-                      fill=C_EAR, outline=C_HELMET_INNER, width=2)
-        # Inner ear
-        c.create_oval(ex - 9, ey - 9, ex + 9, ey + 9,
-                      fill=C_EAR_INNER, outline="")
-
-    def _draw_helmet(self, c, cx, cy, s, t, glow):
-        HR = 52   # helmet radius
-
-        # Outer glow aura when active
-        if s in (STATE_LISTENING, STATE_SPEAKING, STATE_THINKING):
-            pulse = 0.3 + 0.25 * abs(math.sin(t * 0.14))
-            for i in range(5, 0, -1):
-                c.create_oval(cx - HR - i*4, cy - HR - i*4,
-                              cx + HR + i*4, cy + HR + i*4,
-                              fill="", outline=glow, width=1)
-
-        # Outer helmet shell
-        c.create_oval(cx - HR, cy - HR, cx + HR, cy + HR,
-                      fill=C_HELMET_OUTER, outline=C_HELMET_INNER, width=3)
-
-        # Mid ring
-        MR = HR - 8
-        c.create_oval(cx - MR, cy - MR, cx + MR, cy + MR,
-                      fill=C_HELMET_INNER, outline=C_SUIT_DETAIL, width=2)
-
-        # Visor (dark face)
-        VR = HR - 16
-        c.create_oval(cx - VR, cy - VR, cx + VR, cy + VR,
-                      fill=C_VISOR, outline=C_VISOR_GLOSS, width=2)
-
-        # Visor gloss reflection
-        c.create_arc(cx - VR + 6, cy - VR + 4,
-                     cx - 4, cy - 2,
-                     start=30, extent=120,
-                     fill="", outline=C_VISOR_GLOSS, width=2)
-
-        # Face
-        self._draw_face(c, cx, cy, s, t)
-
-        # Helmet highlight
-        c.create_arc(cx - HR + 6, cy - HR + 5,
-                     cx + 4, cy - 10,
-                     start=20, extent=130,
-                     fill="", outline="#e0eeff", width=2)
-
-    def _draw_face(self, c, cx, cy, s, t):
-        """Draw the face inside the visor."""
-        if s == STATE_SLEEPING:
-            # Closed squinting eyes (curved lines)
-            for dx in [-14, 14]:
-                c.create_arc(cx + dx - 10, cy - 8,
-                             cx + dx + 10, cy + 8,
-                             start=0, extent=180,
-                             fill="", outline=C_EYE_CLOSED, width=2)
-            # Zzz
-            c.create_text(cx + 28, cy - 20, text="z z",
-                          fill=C_GLOW_BLUE, font=("Segoe UI", 7, "bold"))
-        elif s == STATE_THINKING:
-            # One raised eyebrow, thinking look
-            c.create_arc(cx - 24, cy - 12, cx - 4, cy + 2,
-                         start=0, extent=180, fill=C_EYE_CLOSED, outline="")
-            c.create_arc(cx + 4, cy - 16, cx + 24, cy - 2,
-                         start=0, extent=180, fill=C_EYE_CLOSED, outline="")
-            # Mouth: straight line
-            c.create_line(cx - 10, cy + 12, cx + 10, cy + 12,
-                          fill=C_EYE_CLOSED, width=2)
+        if s == STATE_LEAVING:
+            level = 1.0
         elif s == STATE_SPEAKING:
-            # Wide open eyes (circles) + open mouth
-            for dx in [-14, 14]:
-                c.create_oval(cx + dx - 9, cy - 12,
-                              cx + dx + 9, cy + 6,
-                              fill=C_EYE_CLOSED, outline="")
-                c.create_oval(cx + dx - 4, cy - 8, cx + dx + 4, cy,
-                              fill=C_VISOR, outline="")
-            # Mouth open
-            mo = abs(math.sin(t * 0.25)) * 10 + 4
-            c.create_oval(cx - 12, cy + 6, cx + 12, cy + 6 + mo,
-                          fill=C_EYE_CLOSED, outline="")
+            level = 0.55 + 0.45 * abs(math.sin(t * 0.45) * math.sin(t * 0.17 + 1.0))
         elif s == STATE_LISTENING:
-            # Alert wide eyes
-            for dx in [-14, 14]:
-                c.create_oval(cx + dx - 10, cy - 13,
-                              cx + dx + 10, cy + 7,
-                              fill=C_EYE_CLOSED, outline="")
-                c.create_oval(cx + dx - 4, cy - 7, cx + dx + 4, cy + 1,
-                              fill=C_VISOR, outline="")
-            # Small smile
-            c.create_arc(cx - 12, cy + 6, cx + 12, cy + 16,
-                         start=200, extent=140, fill="", outline=C_EYE_CLOSED, width=2)
-        else:  # IDLE — happy squint
-            # Classic happy half-moon eyes
-            for dx in [-14, 14]:
-                c.create_arc(cx + dx - 11, cy - 10,
-                             cx + dx + 11, cy + 10,
-                             start=0, extent=180,
-                             fill=C_EYE_CLOSED, outline="")
-            # Small smile
-            c.create_arc(cx - 12, cy + 6, cx + 12, cy + 16,
-                         start=200, extent=140,
-                         fill="", outline=C_EYE_CLOSED, width=2)
-
-    def _draw_body(self, c, cx, cy, s, t):
-        # Main torso (rounded rect via oval + rect)
-        BW, BH = 58, 52
-        c.create_rectangle(cx - BW//2, cy - BH//2,
-                            cx + BW//2, cy + BH//2,
-                            fill=C_SUIT, outline=C_SUIT_DETAIL, width=2)
-        # Suit collar detail
-        c.create_rectangle(cx - 18, cy - BH//2 - 2, cx + 18, cy - BH//2 + 10,
-                            fill=C_HELMET_INNER, outline=C_SUIT_DETAIL, width=1)
-
-        # Chest button / badge area
-        c.create_oval(cx - 10, cy - 8, cx + 10, cy + 8,
-                      fill=C_SUIT_SHADE, outline=C_SUIT_DETAIL, width=1)
-
-        # Suit crease lines
-        c.create_line(cx - 20, cy - 10, cx - 20, cy + 20,
-                      fill=C_SUIT_DETAIL, width=1)
-        c.create_line(cx + 20, cy - 10, cx + 20, cy + 20,
-                      fill=C_SUIT_DETAIL, width=1)
-
-        # Crossed arms effect (overlay shape)
-        arm_y = cy + 8
-        # Left arm over body
-        c.create_arc(cx - BW//2 - 5, arm_y - 14, cx + 10, arm_y + 14,
-                     start=350, extent=180, fill=C_SUIT_SHADE, outline=C_SUIT_DETAIL, width=1)
-        # Right arm over body
-        c.create_arc(cx - 10, arm_y - 14, cx + BW//2 + 5, arm_y + 14,
-                     start=350, extent=180, fill=C_SUIT, outline=C_SUIT_DETAIL, width=1)
-
-    def _draw_arm(self, c, ax, ay, side, swing):
-        # Upper arm
-        if side == "left":
-            x1, x2 = ax - 8, ax + 8
+            level = 0.85 + 0.15 * math.sin(t * 0.2)
+        elif s == STATE_SLEEPING:
+            level = 0.0
         else:
-            x1, x2 = ax - 8, ax + 8
-        c.create_oval(x1, ay - 16 + swing, x2, ay + 16 + swing,
-                      fill=C_SUIT_SHADE, outline=C_SUIT_DETAIL, width=1)
-        # Glove/hand
-        hr = 10
-        c.create_oval(ax - hr, ay + 14 + swing, ax + hr, ay + 28 + swing,
-                      fill=C_BOOT, outline=C_SUIT_DETAIL, width=1)
+            level = 0.6 + 0.15 * math.sin(t * 0.08)
+        eye = {STATE_THINKING: AMBER, STATE_SLEEPING: OFF, STATE_IDLE: CYAN}.get(s, WHITE)
 
-    def _draw_leg(self, c, lx, ly, angle):
-        # Upper leg
-        c.create_oval(lx - 10, ly, lx + 10, ly + 22,
-                      fill=C_SUIT_SHADE, outline=C_SUIT_DETAIL, width=1)
-        # Lower leg / boot
-        c.create_oval(lx - 12, ly + 18, lx + 12, ly + 38,
-                      fill=C_BOOT, outline=C_SUIT_DETAIL, width=2)
-        # Boot thruster detail
-        c.create_oval(lx - 8, ly + 34, lx + 8, ly + 42,
-                      fill=C_GLOW_BLUE, outline="")
+        self._thrusters(c, s, t)
+        self._legs(c)
+        self._arm(c, "left", s, t)
+        self._torso(c, s, t, level)
+        if s == STATE_THINKING:            # hand at the chin goes in front of the head
+            self._helmet(c, s, t, eye, level)
+            self._arm(c, "right", s, t)
+        else:
+            self._arm(c, "right", s, t)
+            self._helmet(c, s, t, eye, level)
+        if s == STATE_SLEEPING:
+            for i, (x, y, size) in enumerate(((38, 128, 8), (48, 116, 10), (60, 102, 12))):
+                if (t // 12 + i) % 4:
+                    c.create_text(*self.P(x, y), text="z", fill=CYAN, font=("Segoe UI", size, "bold"))
+        if self._text:
+            self._bubble(c)
 
-    def _draw_bubble(self, c, cx, top_y):
-        """Small speech bubble floating above the head."""
-        text  = self._text[:80] + ("…" if len(self._text) > 80 else "")
-        # Measure approximate height
-        lines = len(text) // 22 + 1
-        bw    = min(160, len(text) * 7 + 20)
-        bh    = lines * 18 + 14
-        bx    = max(4, min(cx - bw // 2, self.WIN_W - bw - 4))
-        by    = max(4, top_y - bh - 14)
+    def _thrusters(self, c, s, t):
+        if s == STATE_SLEEPING:
+            return
+        boost = 0.0
+        if s == STATE_LEAVING:                    # flames grow during the crouch, then full blast
+            boost = min(1.0, (t - self._leave_start) / CROUCH_FRAMES)
+        for side in (-1, 1):
+            x = side * 17
+            flick = 6 + 5 * abs(math.sin(t * 0.9 + side))
+            bottom = self.WIN_H - 1 - self.dy      # the window's bottom edge, in robot coordinates
+            outer = min(bottom, 322 + flick + boost * 40)
+            inner = min(bottom, 315 + flick + boost * 30)
+            w = 7 + 3 * boost
+            if boost:
+                self._poly(c, [(x - w - 3, 312), (x + w + 3, 312), (x, outer + 2)], _mix(AMBER, RED, 0.3))
+            self._poly(c, [(x - w, 312), (x + w, 312), (x, outer)], _mix(CYAN, WHITE, 0.3))
+            self._poly(c, [(x - 4, 312), (x + 4, 312), (x, inner)], WHITE)
 
-        # Shadow
-        c.create_rectangle(bx + 3, by + 3, bx + bw + 3, by + bh + 3,
-                            fill="#050810", outline="")
-        # Bubble
-        pts = [bx+8, by, bx+bw-8, by,
-               bx+bw, by, bx+bw, by+8,
-               bx+bw, by+bh-8, bx+bw, by+bh,
-               bx+bw-8, by+bh, bx+8, by+bh,
-               bx, by+bh, bx, by+bh-8,
-               bx, by+8, bx, by]
-        c.create_polygon(pts, smooth=True,
-                         fill="#0a1628", outline="#1e4a8a", width=1)
-        # Tail triangle pointing down toward head
-        mid = bx + bw // 2
-        c.create_polygon(mid - 6, by + bh,
-                         mid + 6, by + bh,
-                         mid, by + bh + 10,
-                         fill="#0a1628", outline="#1e4a8a")
-        # Text
-        c.create_text(bx + bw // 2, by + bh // 2,
-                      text=text, fill="#d0e8ff",
-                      font=("Segoe UI", 9), width=bw - 12, anchor="center")
+    def _legs(self, c):
+        for side in (-1, 1):
+            x = side * 17
+            self._seg(c, (side * 14, 264), (x, 286), GOLD, 13)
+            self._seg(c, (x, 286), (x, 301), RED, 14)
+            self._oval(c, x, 286, 6, RED_LIGHT, RED_DARK, 2)
+            self._poly(c, [(x - 11, 300), (x + 11, 300), (x + 12, 309), (x + 8, 313), (x - 8, 313), (x - 12, 309)],
+                       RED, RED_DARK)
 
-    # ── Helpers ───────────────────────────────────────────────────────────────
+    def _torso(self, c, s, t, level):
+        self._poly(c, [(-34, 214), (34, 214), (39, 229), (31, 256), (17, 267), (-17, 267), (-31, 256), (-39, 229)],
+                   RED, RED_DARK)
+        self._poly(c, [(-26, 219), (-8, 216), (-14, 228), (-30, 236)], RED_LIGHT)            # chest shine
+        self._poly(c, [(-14, 243), (14, 243), (12, 263), (-12, 263)], GOLD, GOLD_DARK)       # abdomen
+        for y in (250, 256):
+            self._line(c, (-12, y), (12, y), GOLD_DARK, 1)
+        for side in (-1, 1):                                                                  # shoulders
+            self._oval(c, side * 40, 224, 12, RED, RED_DARK, 2)
+            self._oval(c, side * 40 - 3, 220, 4, RED_LIGHT)
+        asleep = s == STATE_SLEEPING
+        core = OFF if asleep else _mix(CYAN, WHITE, 0.4)
+        if not asleep:
+            for i in range(3, 0, -1):
+                self._oval(c, 0, 230, 9 + i * 3 * level, "", _mix(core, RED, 1 - 0.25 * i * level), 1)
+        self._oval(c, 0, 230, 10, METAL, GOLD_DARK, 2)
+        self._oval(c, 0, 230, 7, _mix(OFF, core, 0.4 + 0.6 * level))
+        self._oval(c, 0, 230, 3, OFF if asleep else WHITE)
+        if s == STATE_THINKING:                                                               # spinning segments
+            X, Y = self.P(0, 230)
+            r = 9 * self.k
+            for n in range(3):
+                c.create_arc(X - r, Y - r, X + r, Y + r, start=(t * 12 + n * 120) % 360, extent=40,
+                             style=tk.ARC, outline=AMBER, width=self.W(2))
 
-    @staticmethod
-    def _dim(hex_col, factor):
-        """Return a dimmed version of a hex colour."""
-        factor = max(0.0, min(1.0, factor))
-        r = int(int(hex_col[1:3], 16) * factor)
-        g = int(int(hex_col[3:5], 16) * factor)
-        b = int(int(hex_col[5:7], 16) * factor)
-        return f"#{r:02x}{g:02x}{b:02x}"
+    def _arm(self, c, side, s, t):
+        sx = -1 if side == "left" else 1
+        shoulder, elbow, hand, palm = (sx * 42, 226), (sx * 50, 248), (sx * 51, 269), False
+        if side == "right" and s == STATE_LISTENING:            # palm raised, facing you
+            elbow, hand, palm = (62, 210), (60, 182), True
+        elif side == "right" and s == STATE_THINKING:           # hand to chin
+            elbow, hand = (46, 250), (16, 213)
+        elif s == STATE_SPEAKING:                               # gestures while talking
+            swing = math.sin(t * 0.16 + (0 if side == "left" else 2)) * 8
+            elbow, hand = (sx * 54, 245), (sx * (58 + swing), 258 - abs(swing))
+        elif s == STATE_LEAVING:                                # flight pose: arms down, palm jets on
+            elbow, hand = (sx * 50, 250), (sx * 54, 274)
+        self._seg(c, shoulder, elbow, GOLD, 11)
+        self._seg(c, elbow, hand, RED, 12)
+        if s == STATE_LEAVING:
+            hx, hy = hand
+            jet = 8 + 4 * abs(math.sin(t * 1.1 + sx))
+            self._poly(c, [(hx - 5, hy + 4), (hx + 5, hy + 4), (hx + sx * 2, hy + 6 + jet)], _mix(CYAN, WHITE, 0.4))
+        if not palm:
+            self._oval(c, *hand, 7, GOLD, GOLD_DARK, 2)
+            return
+        hx, hy = hand
+        for dx, length in ((-7, 18), (-2.5, 21), (2.5, 21), (7, 18)):   # fingers, palm facing you
+            self._line(c, (hx + dx, hy - 4), (hx + dx * 1.25, hy - length), RED_DARK, 6, True)
+            self._line(c, (hx + dx, hy - 4), (hx + dx * 1.25, hy - length), RED, 4, True)
+        self._line(c, (hx - 9, hy + 1), (hx - 15, hy - 8), RED_DARK, 6, True)       # thumb
+        self._line(c, (hx - 9, hy + 1), (hx - 15, hy - 8), RED, 4, True)
+        self._oval(c, hx, hy, 10, RED, RED_DARK, 2)
+        ring = (t % 18) / 18
+        self._oval(c, hx, hy, 8 + ring * 14, "", _mix(WHITE, CYAN, ring), 2)
+        self._oval(c, hx, hy, 5, _mix(CYAN, WHITE, 0.5))
+        self._oval(c, hx, hy, 2, WHITE)
 
-    # ── Drag ──────────────────────────────────────────────────────────────────
+    def _helmet(self, c, s, t, eye, level):
+        tl = 3 if s == STATE_THINKING else 0   # head tilt while thinking
+        dome = [(0, 118), (30, 124), (42, 145), (43, 170), (38, 195), (24, 210), (0, 214), (-24, 210),
+                (-38, 195), (-43, 170), (-42, 145), (-30, 124)]
+        self._poly(c, [(x + tl * (y - 165) / 50, y) for x, y in dome], RED, RED_DARK, 2)
+        self._poly(c, [(-31, 131), (-14, 122), (-8, 126), (-26, 141), (-37, 160)], RED_LIGHT)   # shine
+        for side in (-1, 1):                                                                     # side sensors
+            self._oval(c, side * 43 + tl, 172, 7, GOLD, GOLD_DARK, 2)
+            self._oval(c, side * 43 + tl, 172, 3, GOLD_LIGHT)
+        face = [(0, 138), (22, 141), (32, 156), (31, 181), (24, 198), (12, 206), (0, 208), (-12, 206), (-24, 198),
+                (-31, 181), (-32, 156), (-22, 141)]
+        self._poly(c, [(x + tl, y) for x, y in face], GOLD, GOLD_DARK, 2)
+        self._line(c, (tl, 139), (tl, 147), GOLD_DARK, 2)
+        for side in (-1, 1):                                                                     # cheek lines
+            self._line(c, (side * 24 + tl, 197), (side * 14 + tl, 186), GOLD_DARK, 2)
+        grille = _mix(GOLD_DARK, WHITE, 0.8 * level) if s == STATE_SPEAKING else GOLD_DARK      # mouth grille
+        for y in (191, 196):
+            self._line(c, (-9 + tl, y), (9 + tl, y), grille, 2)
+        blink = s == STATE_IDLE and (t % 110) < 3
+        for side in (-1, 1):                                                                     # eyes
+            pts = [(side * 25 + tl, 160), (side * 8 + tl, 163), (side * 9 + tl, 170), (side * 23 + tl, 168)]
+            if blink:
+                self._line(c, (side * 24 + tl, 165), (side * 9 + tl, 166), METAL, 3)
+                continue
+            if s != STATE_SLEEPING:
+                halo = [(side * 28 + tl, 157), (side * 6 + tl, 160), (side * 7 + tl, 173), (side * 26 + tl, 171)]
+                self._poly(c, halo, _mix(GOLD, eye, 0.35 * level), smooth=False)
+            self._poly(c, pts, _mix(OFF, eye, 0.35 + 0.65 * level), smooth=False)
+        if s == STATE_THINKING:                                                                  # visor scan
+            self._oval(c, 24 * math.sin(t * 0.18) + tl, 166, 3, WHITE)
+
+    def _bubble(self, c):
+        text = self._text if len(self._text) <= 120 else self._text[:118] + "…"
+        bw = min(self.WIN_W - 8, max(70, len(text) * 7 + 22))
+        per_line = max(1, (bw - 16) // 7)
+        lines = min(5, -(-len(text) // per_line))
+        bh = lines * 16 + 14
+        bx, by = -bw / 2, self.BUBBLE_BOTTOM - bh
+        x0, y0 = self.P(bx, by)
+        x1, y1 = self.P(bx + bw, by + bh)
+        r = 8 * self.k
+        pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
+               x0, y1 - r, x0, y0 + r, x0, y0]
+        sh = 3 * self.k
+        c.create_polygon([p + sh for p in pts], smooth=True, fill="#0b0506", outline="")
+        c.create_polygon(pts, smooth=True, fill=BUBBLE_BG, outline=GOLD, width=self.W(1))
+        mx = self.width / 2
+        c.create_polygon(mx - 6 * self.k, y1, mx + 6 * self.k, y1, mx, y1 + 8 * self.k, fill=BUBBLE_BG, outline=GOLD,
+                         width=self.W(1))
+        c.create_line(mx - 5 * self.k, y1, mx + 5 * self.k, y1, fill=BUBBLE_BG, width=self.W(2))
+        c.create_text(mx, (y0 + y1) / 2, text=text, fill="#ffe9c7", font=("Segoe UI", 9),
+                      width=(bw - 14) * self.k, justify="center")
+
+    # ── Drag / menu ──────────────────────────────────────────────────────────
 
     def _drag_start(self, e):
         self._drag_x = e.x_root - self.root.winfo_x()
@@ -466,24 +386,31 @@ class ProtonOverlay:
     def _drag_move(self, e):
         self.root.geometry(f"+{e.x_root - self._drag_x}+{e.y_root - self._drag_y}")
 
-    # ── Menu ──────────────────────────────────────────────────────────────────
-
     def _show_menu(self, e):
         self._menu.tk_popup(e.x_root, e.y_root)
 
     def _on_pause(self):
         if self.pause_callback:
             self.pause_callback()
-        self._text  = "Paused. Right-click → Resume."
+        self._text = "Paused. Right-click → Resume."
         self._state = STATE_SLEEPING
 
     def _on_resume(self):
         if self.resume_callback:
             self.resume_callback()
-        self._text  = ""
+        self._text = ""
         self._state = STATE_IDLE
 
     def _on_exit(self):
+        """Shut the assistant down at once (mic released), then play the take-off and close."""
+        if self._state == STATE_LEAVING:
+            return
         if self.exit_callback:
             self.exit_callback()
-        self.stop()
+        if self._hide_timer:
+            self.root.after_cancel(self._hide_timer)
+            self._hide_timer = None
+        self._text = "Goodbye!"
+        self._state = STATE_LEAVING
+        self._leave_start = self._tick
+        self._leave_from = (self.root.winfo_x(), self.root.winfo_y())

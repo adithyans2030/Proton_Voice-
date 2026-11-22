@@ -1,38 +1,26 @@
-# Legacy Proton/Jarvis voice assistant.
-# Versions match what is installed and working on the dev machine (Python 3.12).
-# StudyBot now lives in its own repository (github.com/adithyans2030/Study_Bot-).
+# Proton voice assistant (Windows, Python 3.12). Exact versions that were installed and tested.
+# Install with scripts\setup.ps1 (creates the venv in %LOCALAPPDATA%\Proton\venv, outside OneDrive).
 
-# Web / sockets
-flask==3.0.0
-flask-socketio==5.3.5
+# Voice pipeline (all offline)
+openwakeword==0.6.0          # "Hey Jarvis" wake word + Silero voice-activity detector
+faster-whisper==1.2.1        # speech-to-text (base.en, CPU, int8)
+onnxruntime==1.32.0
+numpy==2.5.5
+PyAudio==0.2.14              # microphone
+comtypes==1.5.0              # Windows SAPI voices (text-to-speech) and audio endpoint
 
-# Speech in / out
-speechrecognition==3.10.0
-pyaudio==0.2.14
-pyttsx3==2.90
-edge-tts==7.2.8
-pygame==2.6.1
+# PC control
+pycaw==20260927              # volume
+screen_brightness_control==0.27.2
+PyGetWindow==0.0.9           # active window, polite window closing
+pyperclip==1.11.0            # clipboard
+pillow==13.0.0               # screenshots
+psutil==7.2.2                # battery, CPU, memory
+pywin32==312
 
-# Intent model
-scikit-learn==1.9.0
-joblib==1.5.3
+# Online skills (only used when you ask) and email password storage
+requests==2.34.2
+keyring==25.7.0              # Windows Credential Manager
 
-# Integrations
-pywhatkit==5.4
-wikipedia==1.4.0
-requests==2.31.0
-beautifulsoup4==4.13.3
-playwright==1.61.0
-bleak==0.21.1
-psutil==5.9.6
-openai==0.28.1
-duckduckgo-search
-
-# Windows desktop control
-pywin32==310
-comtypes==1.4.10
-pycaw==20240210
-pyautogui==0.9.54
-pyperclip==1.9.0
-pygetwindow==0.0.9
-screen_brightness_control==0.24.2
+# Tests
+pytest==9.2.0

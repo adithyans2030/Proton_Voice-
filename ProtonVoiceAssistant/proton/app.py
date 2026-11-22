@@ -1,0 +1,225 @@
+"""Building and running the whole assistant."""
+from __future__ import annotations
+
+import ctypes
+import logging
+import logging.handlers
+import sys
+import threading
+import time
+from pathlib import Path
+
+from proton import __version__
+from proton.config import Settings, load_settings
+
+log = logging.getLogger("proton")
+
+
+def setup_logging(settings: Settings, console: bool = True) -> None:
+    handler = logging.handlers.RotatingFileHandler(settings.logs_dir / "proton.log", maxBytes=2_000_000,
+                                                   backupCount=3, encoding="utf-8")
+    handlers: list[logging.Handler] = [handler]
+    if console and sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, handlers=handlers, force=True,
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    for noisy in ("comtypes", "urllib3", "faster_whisper"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+_mutex = None
+
+
+def single_instance() -> bool:
+    """False if another Proton is already running (two would fight over the microphone)."""
+    global _mutex
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\ProtonVoiceAssistant")
+    return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+
+
+def build_dialog(settings: Settings, on_due=None, on_missed=None, with_llm: bool = True):
+    """The non-audio half: skills, scheduler and dialog. Used by the voice app and by `proton text`."""
+    from proton.dialog import Dialog
+    from proton.llm import LLM
+    from proton.scheduler import Scheduler
+    from proton.skills.base import Skills, load_all
+    from proton.skills.email import Mail
+    from proton.skills.web import Net
+    from proton.windows import WindowsPC
+
+    load_all()
+    scheduler = Scheduler(settings.data_dir / "schedule.json", on_due=on_due or (lambda i: None), on_missed=on_missed)
+    pc = WindowsPC(settings.data_dir, settings.app_aliases)
+    llm = LLM(settings.llm_url, settings.llm_model) if with_llm else None
+    skills = Skills(settings=settings, scheduler=scheduler, pc=pc, net=Net(), mail=Mail(settings), llm=llm)
+    threading.Thread(target=pc.apps.load, name="app-index", daemon=True).start()
+    return Dialog(skills, llm), scheduler, llm
+
+
+class VoiceApp:
+    def __init__(self, settings: Settings, ui=None):
+        self.settings, self.ui = settings, ui
+        self.engine = None
+        self.mic = None
+        self.ready = threading.Event()
+        self.error: str | None = None
+
+    def _state(self, state):
+        if self.ui:
+            self.ui.set_state(state)
+
+    def _text(self, text, seconds=8):
+        if self.ui:
+            self.ui.show_text(text, seconds)
+
+    def start(self) -> None:
+        threading.Thread(target=self._boot, name="boot", daemon=True).start()
+
+    def _boot(self) -> None:
+        try:
+            from proton.audio import VAD, Mic, Sounds, Transcriber, WakeWord
+            from proton.engine import Engine
+            from proton.tts import Speaker
+
+            s = self.settings
+            self._state("thinking")
+            self._text("Starting up...", 120)
+            t0 = time.perf_counter()
+            stt_box: dict = {}
+
+            def load_stt():   # the slowest part; load it while everything else starts
+                try:
+                    stt_box["stt"] = Transcriber(s.models_dir)
+                    stt_box["stt"].warm()
+                except Exception as exc:
+                    stt_box["error"] = exc
+            stt_thread = threading.Thread(target=load_stt, name="load-stt", daemon=True)
+            stt_thread.start()
+            missed = []
+            dialog, scheduler, llm = build_dialog(s, on_due=lambda i: self.engine and self.engine.on_due(i),
+                                                  on_missed=missed.extend)
+            speaker = Speaker(s.voice, s.speech_rate)
+            wake, vad, sounds = WakeWord(s.models_dir), VAD(s.models_dir), Sounds(s.home / "sounds")
+            stt_thread.join()
+            if "error" in stt_box:
+                raise stt_box["error"]
+            self.engine = Engine(settings=s, dialog=dialog, speaker=speaker, wake=wake, vad=vad, stt=stt_box["stt"],
+                                 sounds=sounds, on_state=self._state, on_text=self._text)
+            self.mic = Mic(s.mic_device)
+            scheduler.start()
+            llm_ok = llm.server_up() if llm else False
+            if llm:
+                threading.Thread(target=self._start_llm, args=(llm,), name="llm-start", daemon=True).start()
+            self.ready.set()
+            self._state("idle")
+            self._text("Say 'Hey Jarvis'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)
+            log.info("Proton %s ready in %.1fs; mic=%s; voice=%s; llm=%s", __version__, time.perf_counter() - t0,
+                     self.mic.device_name, speaker.voice_name, "ok" if llm_ok else "starting")
+            if missed:
+                self.engine.on_missed(missed)
+            self.engine.run(self.mic.frames())
+        except Exception as exc:
+            log.exception("start-up failed")
+            self.error = str(exc)
+            self._state("sleeping")
+            self._text(f"I couldn't start: {exc}. See the log in {self.settings.logs_dir}.", 120)
+
+    def _start_llm(self, llm) -> None:
+        """Make sure Ollama is running (start it if needed), then load the model so the first question is quick."""
+        if not llm.ensure_running(wait=45):
+            self._text("I couldn't start Ollama, so I can only do commands for now. Is it installed?", 20)
+            return
+        if not llm.available():
+            self._text(f"Ollama is running but the model {self.settings.llm_model} isn't installed.", 20)
+            return
+        llm.warm()
+
+    def pause(self):
+        if self.engine:
+            self.engine.pause()
+
+    def resume(self):
+        if self.engine:
+            self.engine.resume()
+
+    def stop(self):
+        """Safe to call more than once (Exit stops at take-off; the window closing calls it again)."""
+        if self.engine:
+            self.engine.stopped.set()
+            self.engine.interrupt()
+        mic, self.mic = self.mic, None
+        if mic:
+            try:
+                mic.close()
+            except OSError:
+                pass
+
+
+def run_desktop(settings: Settings) -> None:
+    from ui.overlay import ProtonOverlay
+    overlay = ProtonOverlay()
+    app = VoiceApp(settings, ui=overlay)
+    overlay.pause_callback, overlay.resume_callback = app.pause, app.resume
+    overlay.exit_callback = app.stop
+    app.start()
+    overlay.run()
+    app.stop()
+
+
+def run_headless(settings: Settings) -> None:
+    class ConsoleUI:
+        def set_state(self, state): print(f"[{state}]", flush=True)
+        def show_text(self, text, seconds=8): print(f"  {text}", flush=True)
+    app = VoiceApp(settings, ui=ConsoleUI())
+    app.start()
+    try:
+        while not (app.engine and app.engine.stopped.is_set()) and not app.error:
+            threading.Event().wait(0.5)
+    except KeyboardInterrupt:
+        pass
+    app.stop()
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    p = argparse.ArgumentParser(prog="proton", description="Local voice assistant. Say 'Hey Jarvis'.")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("run", help="start with the desktop robot (default)")
+    sub.add_parser("headless", help="start without the robot; status in the console")
+    t = sub.add_parser("text", help="type to Proton instead of speaking (for testing)")
+    t.add_argument("--speak", action="store_true", help="also speak the replies")
+    sim = sub.add_parser("simulate", help="run the whole voice pipeline on a 16 kHz mono WAV file")
+    sim.add_argument("wav", type=Path)
+    sub.add_parser("mic-test", help="show live wake-word and speech levels for 15 seconds")
+    sub.add_parser("set-email-password", help="store your email app password in Windows Credential Manager")
+    a = sub.add_parser("autostart", help="start Proton when you log in")
+    a.add_argument("action", choices=["install", "uninstall", "status"])
+    args = p.parse_args(argv)
+
+    settings = load_settings()
+    cmd = args.cmd or "run"
+    gui = cmd == "run"
+    setup_logging(settings, console=not gui)
+
+    if cmd in ("run", "headless"):
+        if not single_instance():
+            log.info("Proton is already running")
+            return 0
+        (run_desktop if gui else run_headless)(settings)
+        return 0
+    if cmd == "text":
+        from proton.cli import text_loop
+        return text_loop(settings, speak=args.speak)
+    if cmd == "simulate":
+        from proton.cli import simulate
+        return simulate(settings, args.wav)
+    if cmd == "mic-test":
+        from proton.cli import mic_test
+        return mic_test(settings)
+    if cmd == "set-email-password":
+        from proton.cli import set_email_password
+        return set_email_password(settings)
+    if cmd == "autostart":
+        from proton import autostart
+        return autostart.main(args.action)
+    return 1
