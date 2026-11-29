@@ -61,8 +61,10 @@ REWRITE_SCHEMA = {
 }
 
 
-def chat_system_prompt(user_name: str, now: datetime) -> str:
+def chat_system_prompt(user_name: str, now: datetime, facts: list[str] | None = None) -> str:
     who = f"You are talking to {user_name}. " if user_name else ""
+    if facts:
+        who += "Things the user asked you to remember: " + "; ".join(facts[-20:]) + ". "
     return (
         "You are Jarvis, a voice assistant running entirely on the user's own PC. " + who +
         "Calm, precise, a touch of dry wit, never rude. Your words are spoken aloud, so: answer in one to three "
@@ -82,6 +84,20 @@ def clean_for_speech(text: str) -> str:
     text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.M)
     text = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+class OllamaBroken(RuntimeError):
+    """Ollama answers but can't run models: its install is damaged (seen after a failed auto-update)."""
+
+
+def ollama_installer_running() -> bool:
+    """An Ollama update/installer is running; starting Ollama now would lock files it is replacing."""
+    try:
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout.lower()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return '"ollamasetup' in out        # OllamaSetup.exe and its OllamaSetup.tmp helper
 
 
 def find_ollama_app() -> Path | None:
@@ -118,6 +134,9 @@ class LLM:
             if time.monotonic() - self._last_start_try < 60:
                 return False
             self._last_start_try = time.monotonic()
+            if ollama_installer_running():
+                log.info("an Ollama update is installing; not starting Ollama until it finishes")
+                return False
             app = find_ollama_app()
             if app is None:
                 log.warning("Ollama is not running and its app was not found")
@@ -137,11 +156,16 @@ class LLM:
     def _post(self, path: str, **kwargs) -> requests.Response:
         """POST to Ollama; if it isn't running, start it once and retry."""
         try:
-            return requests.post(f"{self.url}{path}", **kwargs)
+            r = requests.post(f"{self.url}{path}", **kwargs)
         except requests.ConnectionError:
             if not self.ensure_running():
                 raise
-            return requests.post(f"{self.url}{path}", **kwargs)
+            r = requests.post(f"{self.url}{path}", **kwargs)
+        if r.status_code >= 500 and "binary not found" in r.text:
+            log.error("Ollama cannot run models: %s", r.text[:300])
+            raise OllamaBroken("Ollama's installation is damaged, probably by a failed update, so it can't run "
+                               "models. Reinstall Ollama from ollama dot com.")
+        return r
 
     def available(self) -> bool:
         try:
@@ -172,6 +196,23 @@ class LLM:
         kind = data.get("kind") if data.get("kind") in ("command", "question") else "question"
         return kind, str(data.get("command", "")).strip()
 
+    def has_model(self, model: str) -> bool:
+        try:
+            tags = requests.get(f"{self.url}/api/tags", timeout=3).json()
+        except requests.RequestException:
+            return False
+        names = {m.get("name", "") for m in tags.get("models", [])}
+        return model in names or f"{model}:latest" in names
+
+    def chat_tools(self, messages: list[dict], tools: list[dict], model: str, timeout: float = 120) -> dict:
+        """One agent step using Ollama's native tool calling. Returns the assistant message
+        (with "tool_calls" when the model wants to use a tool)."""
+        r = self._post("/api/chat", timeout=timeout, json={
+            "model": model, "stream": False, "keep_alive": "30m", "messages": messages, "tools": tools,
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 600}})
+        r.raise_for_status()
+        return r.json()["message"]
+
     def generate(self, system: str, prompt: str, num_predict: int = 800, model: str | None = None,
                  timeout: float = 180, temperature: float = 0.3) -> str:
         """One complete answer (for documents, code and summaries)."""
@@ -182,9 +223,10 @@ class LLM:
         r.raise_for_status()
         return r.json()["message"]["content"].strip()
 
-    def chat_stream(self, history: list[dict], user_name: str = "", now: datetime | None = None) -> Iterator[str]:
+    def chat_stream(self, history: list[dict], user_name: str = "", now: datetime | None = None,
+                    facts: list[str] | None = None) -> Iterator[str]:
         """Yield the answer one sentence at a time."""
-        messages = [{"role": "system", "content": chat_system_prompt(user_name, now or datetime.now())}] + history
+        messages = [{"role": "system", "content": chat_system_prompt(user_name, now or datetime.now(), facts)}] + history
         with self._post("/api/chat", stream=True, timeout=self.timeout, json={
                 "model": self.model, "stream": True, "keep_alive": "30m", "messages": messages,
                 "options": {"temperature": 0.4, "num_predict": 220}}) as r:

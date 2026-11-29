@@ -53,7 +53,27 @@ def build_dialog(settings: Settings, on_due=None, on_missed=None, with_llm: bool
     llm = LLM(settings.llm_url, settings.llm_model) if with_llm else None
     skills = Skills(settings=settings, scheduler=scheduler, pc=pc, net=Net(), mail=Mail(settings), llm=llm)
     threading.Thread(target=pc.apps.load, name="app-index", daemon=True).start()
-    return Dialog(skills, llm), scheduler, llm
+    dialog = Dialog(skills, llm)
+    if llm is not None and settings.agent_model:
+        from proton.agent.loop import Agent
+        dialog.agent = Agent(skills, llm, settings.agent_model, ask=dialog.set_pending)
+    return dialog, scheduler, llm
+
+
+def build_routine_runner(dialog, llm, announce):
+    """Routines run on their own, so their agent gets no dangerous tools: nobody may be there to say yes."""
+    from proton.agent.loop import Agent
+    from proton.agent.tools import TOOLS
+    from proton.routines import RoutineRunner
+    from proton.skills.routines import routines_of
+    skills = dialog.skills
+    safe_tools = [t for t in TOOLS if t.risk != "danger"]
+    factory = None
+    if llm is not None and skills.settings.agent_model:
+        factory = lambda: Agent(skills, llm, skills.settings.agent_model, ask=lambda p: None, tools=safe_tools)  # noqa: E731
+    routines = routines_of(skills)
+    routines.sync()
+    return RoutineRunner(routines, skills, factory, announce)
 
 
 class VoiceApp:
@@ -105,6 +125,7 @@ class VoiceApp:
                 raise stt_box["error"]
             self.engine = Engine(settings=s, dialog=dialog, speaker=speaker, wake=wake, vad=vad, stt=stt_box["stt"],
                                  sounds=sounds, on_state=self._state, on_text=self._text)
+            self.engine.routine_runner = build_routine_runner(dialog, llm, announce=self.engine.say)
             self.mic = Mic(s.mic_device)
             scheduler.start()
             llm_ok = llm.server_up() if llm else False

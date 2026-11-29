@@ -10,6 +10,7 @@ import re
 import time
 from pathlib import Path
 
+from proton.llm import OllamaBroken
 from proton.reply import Reply, confirm
 from proton.skills.base import skill
 
@@ -94,7 +95,7 @@ def write_notepad(s, intent):
             text = s.llm.generate(DOC_SYSTEM + facts, f"Write {request}.", num_predict=900)
         except Exception as exc:
             log.warning("writing failed: %s", exc)
-            yield "Sorry, my language model didn't answer."
+            yield str(exc) if isinstance(exc, OllamaBroken) else "Sorry, my language model didn't answer."
             return
         text = re.sub(r"^\s*(?:sure|certainly|here(?:'s| is)[^\n]*)[:!.]?\s*\n", "", text, flags=re.I).strip()
         text = re.sub(r"[*#`]+", "", text)
@@ -161,7 +162,7 @@ def code_write(s, intent):
                                   model=s.settings.code_model, timeout=300)
         except Exception as exc:
             log.warning("code generation failed: %s", exc)
-            yield "Sorry, my language model didn't answer."
+            yield str(exc) if isinstance(exc, OllamaBroken) else "Sorry, my language model didn't answer."
             return
         code = extract_code(text)
         path = _unique(_folder(s, "Code"), _slug(request, "program"), ext)

@@ -45,6 +45,7 @@ class Engine:
         self._ringing_until = 0.0
         self._paused = False
         self.wake_cooldown = WAKE_COOLDOWN
+        self.routine_runner = None          # proton.routines.RoutineRunner, set by the app
         self.stopped = threading.Event()
 
     # ── state ────────────────────────────────────────────────────────────────
@@ -170,19 +171,23 @@ class Engine:
         if reply.action == "sleep":
             self.pause()
             return
-        if reply.expects_answer:
-            self.start_listening(follow_up=True)
+        if reply.expects_answer or (reply.sentences is not None and self.dialog.pending is not None):
+            self.start_listening(follow_up=True)      # a question, possibly asked mid-task by the agent
         elif self.settings.follow_up_seconds > 0 and (reply.text or spoken):
             self.start_listening(follow_up=True, timeout=self.settings.follow_up_seconds)
         else:
             self._set(IDLE)
 
     def say(self, text: str, seconds: float = 8) -> None:
-        """Speak something Proton starts on its own (reminders, start-up notices)."""
+        """Speak something Proton starts on its own (reminders, routines, start-up notices).
+        If you're talking to Proton right then, it waits (up to a minute) instead of talking over you."""
         def run():
+            deadline = time.monotonic() + 60
+            while self.state in (LISTENING, THINKING, SPEAKING) and time.monotonic() < deadline:
+                time.sleep(0.25)
+            if self.state in (LISTENING, THINKING, SPEAKING) or self._paused:
+                return  # still busy (or muted): the bubble already shows it
             turn = self._turn
-            if self.state in (LISTENING, THINKING):
-                return  # don't talk over the user; the bubble still shows it
             self._set(SPEAKING)
             self.speaker.say(text)
             while self.speaker.speaking and turn == self._turn:
@@ -195,6 +200,10 @@ class Engine:
     # ── timers, alarms, reminders ────────────────────────────────────────────
 
     def on_due(self, item: Item) -> None:
+        if item.kind == "routine":
+            if self.routine_runner is not None:
+                self.routine_runner.on_due(item)
+            return
         if item.kind == "reminder":
             self.sounds.play("reminder")
             time.sleep(1.0)
@@ -214,6 +223,9 @@ class Engine:
 
     def on_missed(self, items: list[Item]) -> None:
         now = datetime.now()
+        for item in items:
+            if item.kind == "routine" and self.routine_runner is not None:
+                self.routine_runner.on_missed(item)
         parts = []
         reminders = [i.label for i in items if i.kind == "reminder"]
         if reminders:

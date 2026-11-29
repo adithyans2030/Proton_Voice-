@@ -68,6 +68,46 @@ Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 | Files & system | find my file called resume · what's my IP address · am I connected · how long has my PC been on · what's using my memory |
 | News & web | what's the news · latest news about cricket · search YouTube for lofi · google best laptops · open the BBC website |
 | Chat | why is the sky blue · tell me a joke · and when was it written? (follow-ups keep context) |
+| Agent (multi-step) | find the marketing report and email a summary to Priya · check the weather and then add umbrella to my list · search the web for X and then save it as a note · remind me to call mom in 30 minutes and remember Priya is my manager |
+
+| Routines | every weekday at 9 am check my email and tell me anything urgent · every morning give me my briefing · every day at 7:30 pm remind me to drink water · what routines do I have · delete the email routine |
+| Memory | remember that Priya is my manager · what do you remember about me · forget that I prefer tea · forget everything |
+| Documents | summarise my project report (the whole file, however long) · find my report and email it to Priya as an attachment |
+
+### Routines (proactive)
+
+A routine is a task with a schedule: *every day / weekday / weekend / Monday… / morning / evening*, at a
+time (default 8 AM for "morning", 7 PM for "evening"). Proton reads it back when you create it, runs it on
+time, and speaks the result (if you're talking to it right then, it waits until you're done). Routines are
+stored in `%LOCALAPPDATA%\Proton\data\routines.json` and survive restarts; one missed while the PC was asleep
+still runs at wake-up if it's less than 3 hours late.
+
+How a routine runs, safest first: "remind me to …" is simply announced; a read-only command (briefing,
+weather, news, email, calendar…) runs the skill directly (about 3 s); anything else goes to the agent
+**without** the email-sending tool, because nobody may be there to say yes.
+
+### Memory and documents
+
+"Remember that …" saves a fact (up to 50) that both chat and the agent use, so "email my manager" works
+once you've said who that is. The agent can read files in parts, summarise a whole document (it reads it
+in sections and combines the notes: ~30 s for a 20-page report), and attach one file (from your user
+folder, up to 20 MB) to an email; the confirmation names the attachment.
+
+### The agent
+
+Requests with several steps ("… **and then** …", "… **and email** …", "summarise the PDF …") go to an agent
+(`proton/agent/`) that plans with the local model (`qwen2.5:3b`, Ollama tool calling) and uses ~20 tools:
+file search and reading (txt, PDF, Word), web search and pages, email, calendar, reminders, to-dos, notes,
+documents, memory, maths. Simple commands still use the instant path.
+
+Safety: sending email always reads the exact text aloud and waits for your "yes" (no means the task stops);
+emails only go to saved contacts; text from files, emails and web pages is treated as data, never as
+instructions; files are read only inside your user folder; no shell, code, delete or power tools; at most
+8 steps / 150 s per task; if the agent *says* it did something it never actually did, it is made to do it or
+admit it; placeholder text ("X and Y", "[Name]") is refused before it can be sent.
+
+Measured with `scripts\eval_agent.py` (10 real tasks, qwen2.5:3b on a GTX 1650): 7/10 fully correct,
+median 12 s per task. It's good at 2–3 step tasks; check results of longer ones.
 | Control | stop · never mind · say that again · what can you do · stop listening (mic off until Resume) |
 
 When an alarm or timer rings, say **"Hey Jarvis"** (or "Hey Jarvis, stop"). Timers, alarms and
@@ -106,7 +146,8 @@ email account and contacts, smart-home device URLs, extra app names.
 ## Development
 
 ```powershell
-& $py -m pytest                     # 259 tests, no microphone or network needed
+& $py -m pytest                     # 308 tests, no microphone or network needed
+& $py scripts\eval_agent.py         # agent reliability on 10 real tasks (needs Ollama; changes nothing)
 & $py scripts\eval_llm.py           # LLM fallback check (needs Ollama)
 ```
 

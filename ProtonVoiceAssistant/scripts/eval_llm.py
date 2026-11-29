@@ -43,7 +43,7 @@ CASES = [  # (what the user says, the intent we want; "chat" = should be answere
 
 def main():
     s = load_settings()
-    llm = LLM(s.llm_url, s.llm_model)
+    llm = LLM(s.llm_url, sys.argv[1] if len(sys.argv) > 1 else s.llm_model)   # optional: model to test
     if not llm.available():
         print(f"Ollama / {s.llm_model} not available at {s.llm_url}")
         return 1

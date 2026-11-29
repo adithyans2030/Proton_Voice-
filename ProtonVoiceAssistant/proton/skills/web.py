@@ -132,13 +132,51 @@ def ddg_results(html: str) -> list[dict]:
     return out
 
 
+def _strip_html(h: str) -> str:
+    import html as html_mod
+    return re.sub(r"\s+", " ", html_mod.unescape(re.sub(r"<.*?>", "", h))).strip()
+
+
+def search(net, q: str) -> list[dict]:
+    """Web results as [{title, url, snippet}]. DuckDuckGo's page first; when it shows a robot check (it does
+    for automated requests now and then), fall back to DuckDuckGo's Instant Answer API and Wikipedia search,
+    which are official, free and keyless. Raises RequestException only if all of them are unreachable."""
+    results, errors = [], 0
+    try:
+        results = ddg_results(net.get_text("https://html.duckduckgo.com/html/", {"q": q}, browser=True))
+    except requests.RequestException:
+        errors += 1
+    if results:
+        return results
+    try:
+        ia = net.get_json("https://api.duckduckgo.com/", {"q": q, "format": "json", "no_html": 1, "skip_disambig": 1})
+        if ia.get("AbstractText"):
+            results.append({"title": ia.get("Heading") or q, "url": ia.get("AbstractURL", ""),
+                            "snippet": ia["AbstractText"]})
+        if ia.get("Answer"):
+            results.insert(0, {"title": q, "url": "", "snippet": str(ia["Answer"])})
+    except (requests.RequestException, ValueError):
+        errors += 1
+    try:
+        wiki = net.get_json("https://en.wikipedia.org/w/api.php", {
+            "action": "query", "list": "search", "srsearch": q, "srlimit": 3, "format": "json"})
+        for hit in wiki.get("query", {}).get("search", []):
+            results.append({"title": hit["title"], "snippet": _strip_html(hit.get("snippet", "")),
+                            "url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(hit["title"].replace(" ", "_"))})
+    except (requests.RequestException, ValueError):
+        errors += 1
+    if not results and errors == 3:
+        raise requests.ConnectionError("no search source reachable")
+    return results
+
+
 @skill("search.web")
 def web_search(s, intent):
     q = intent.slots.get("query")
     if not q:
         return Reply("What should I search for?")
     try:
-        results = ddg_results(s.net.get_text("https://html.duckduckgo.com/html/", {"q": q}, browser=True))
+        results = search(s.net, q)
     except requests.RequestException as exc:
         return _offline(exc)
     if not results:

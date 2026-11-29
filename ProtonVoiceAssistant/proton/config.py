@@ -28,8 +28,9 @@ threshold = 0.5              # 0..1; raise it if Proton wakes up by itself, lowe
 device = ""                  # part of the microphone's name; empty = Windows default
 
 [llm]
-model = "gemma2:2b"          # an Ollama model that fits in your GPU
+model = "qwen2.5:3b"         # an Ollama model that fits in your GPU (also used by the agent, so no model swapping)
 code_model = ""              # optional bigger model just for writing code (e.g. "llama3.1"); slower, better code
+agent_model = "qwen2.5:3b"   # model for multi-step tasks (must support tool calling); "" turns the agent off
 url = "http://127.0.0.1:11434"
 
 [email]
@@ -65,9 +66,10 @@ class Settings:
     city: str = "Bangalore"
     wake_threshold: float = 0.5
     mic_device: str = ""
-    llm_model: str = "gemma2:2b"
+    llm_model: str = "qwen2.5:3b"
     llm_url: str = "http://127.0.0.1:11434"
     code_model: str | None = None
+    agent_model: str = "qwen2.5:3b"
     email_address: str = ""
     imap_server: str = "imap.gmail.com"
     smtp_server: str = "smtp.gmail.com"
@@ -124,6 +126,7 @@ def load_settings(home: Path | None = None) -> Settings:
     settings.llm_model = str(llm.get("model", settings.llm_model))
     settings.llm_url = str(llm.get("url", settings.llm_url)).rstrip("/")
     settings.code_model = str(llm.get("code_model", "")).strip() or None
+    settings.agent_model = str(llm.get("agent_model", settings.agent_model)).strip()
     em = raw.get("email", {})
     settings.email_address = str(em.get("address", ""))
     settings.imap_server = str(em.get("imap_server", settings.imap_server))

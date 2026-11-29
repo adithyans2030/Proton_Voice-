@@ -13,6 +13,8 @@ import logging
 import re
 import time
 
+from proton.agent.loop import looks_multi_step
+from proton.llm import OllamaBroken
 from proton.nlu import rules
 from proton.nlu.parse import normalize
 from proton.reply import Pending, Reply, confirm
@@ -35,8 +37,8 @@ RISKY_AFTER_REWRITE = {"power.shutdown", "power.restart", "power.sleep", "power.
 
 
 class Dialog:
-    def __init__(self, skills: Skills, llm=None, clock=time.monotonic):
-        self.skills, self.llm, self.clock = skills, llm, clock
+    def __init__(self, skills: Skills, llm=None, clock=time.monotonic, agent=None):
+        self.skills, self.llm, self.clock, self.agent = skills, llm, clock, agent
         self.pending: Pending | None = None
         self.pending_at = 0.0
         self.history: list[dict] = []
@@ -59,6 +61,11 @@ class Dialog:
             self.last_text = reply.text
             self.skills.state["last_text"] = reply.text
         return reply
+
+    def set_pending(self, pending: Pending) -> None:
+        """Something running in the background (the agent) needs a yes/no from the user."""
+        self.pending = pending
+        self.pending_at = self.clock()
 
     def clear_pending(self) -> None:
         """The user didn't answer Proton's question (the follow-up listening timed out)."""
@@ -93,6 +100,10 @@ class Dialog:
 
         if intent and intent.name == "repeat":
             return Reply(self.last_text or "I haven't said anything yet.")
+        if intent and intent.name.startswith(("routine.", "memory.")):
+            return self._run(intent, raw)             # "every day at 9 ... and ..." is a routine, not a task for now
+        if self.agent is not None and looks_multi_step(text) and self.agent.ready():
+            return self.agent.start(raw)              # several steps: let the agent plan and use tools
         if intent:
             return self._run(intent, raw)
 
@@ -105,7 +116,7 @@ class Dialog:
             kind, command = self.llm.rewrite(raw)
         except Exception as exc:
             log.warning("LLM rewrite failed: %s", exc)
-            return self._llm_down()
+            return Reply(str(exc)) if isinstance(exc, OllamaBroken) else self._llm_down()
         log.info("LLM rewrite: %s %r", kind, command)
         rewritten = rules.parse(normalize(command)) if command else None
         if kind == "question" and rewritten and rewritten.name in READ_ONLY:
@@ -134,13 +145,15 @@ class Dialog:
         def sentences():
             spoken = []
             try:
-                for s in self.llm.chat_stream(history, user_name=user_name, now=self.skills.now()):
+                for s in self.llm.chat_stream(history, user_name=user_name, now=self.skills.now(),
+                                                 facts=self.skills.store("memory", {"facts": []}).load()["facts"]):
                     spoken.append(s)
                     yield s
             except Exception as exc:
                 log.warning("LLM chat failed: %s", exc)
                 if not spoken:
-                    yield "Sorry, my language model isn't responding. Is Ollama running?"
+                    yield str(exc) if isinstance(exc, OllamaBroken) else \
+                        "Sorry, my language model isn't responding. Is Ollama running?"
                     return
             answer = " ".join(spoken)
             self.history.append({"role": "assistant", "content": answer})

@@ -105,6 +105,49 @@ def _sleep(m, t):
     return Intent("assistant.sleep")
 
 
+# ── Routines and memory (before reminders, so "every day at 7 remind me to ..." is a routine) ──
+
+_WEEKDAY_NAMES = r"monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+
+
+@rule(r"\b(?:what|which|list|show|tell me)\b.*\broutines?\b", r"^(?:my )?routines$")
+def _routine_list(m, t):
+    return Intent("routine.list")
+
+
+@rule(r"^(?:delete|remove|cancel|stop|turn off|get rid of) (?P<which>.*?)\broutines?\b(?P<rest>.*)$")
+def _routine_delete(m, t):
+    which = (m.group("which") + " " + m.group("rest")).strip()
+    return Intent("routine.delete", {"which": which, "all": bool(re.search(r"\ball\b", which))})
+
+
+@rule(r"\b(?:every|each) (?:day|morning|afternoon|evening|night|week ?day|weekend|" + _WEEKDAY_NAMES + r")s?\b",
+      r"\bon (?:" + _WEEKDAY_NAMES + r")s\b")
+def _routine_add(m, t):
+    return Intent("routine.add", {"text": t})
+
+
+@rule(r"\bwhat do you (?:know|remember) about me\b", r"^what have you remembered$",
+      r"\bwhat(?:'s| is) in your memory\b", r"^what do you remember$")
+def _memory_list(m, t):
+    return Intent("memory.list")
+
+
+@rule(r"^forget (?:everything|all of it|all that|all)(?: you know| you remember| about me)?$")
+def _memory_forget_all(m, t):
+    return Intent("memory.forget", {"all": True})
+
+
+@rule(r"^forget (?:that |about )?(?P<fact>(?!it$).{3,})$")
+def _memory_forget(m, t):
+    return Intent("memory.forget", {"fact": m.group("fact")})
+
+
+@rule(r"^remember (?:that )?(?P<fact>(?!to\b).{3,})$")
+def _memory_add(m, t):
+    return Intent("memory.add", {"fact": m.group("fact")})
+
+
 @rule(r"^snooze(?: (?:it|the alarm|alarm|that|the timer))?(?: for (?P<n>\d+) (?:minutes?|mins?))?$")
 def _snooze(m, t):
     return Intent("alarm.snooze", {"minutes": int(m.group("n")) if m.group("n") else 9})

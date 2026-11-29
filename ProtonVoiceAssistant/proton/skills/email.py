@@ -104,10 +104,15 @@ class Mail:
             name, addr = email.utils.parseaddr(_decode(m.get("From")))
             return name or addr, _decode(m.get("Subject")) or "no subject", plain_body(m)
 
-    def send(self, to: str, subject: str, body: str) -> None:
+    def send(self, to: str, subject: str, body: str, attachments=()) -> None:
+        import mimetypes
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = self.s.email_address, to, subject
         msg.set_content(body)
+        for path in attachments:
+            ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            main, sub = ctype.split("/", 1)
+            msg.add_attachment(path.read_bytes(), maintype=main, subtype=sub, filename=path.name)
         with smtplib.SMTP(self.s.smtp_server, self.s.smtp_port, timeout=20) as smtp:
             smtp.starttls()
             smtp.login(self.s.email_address, get_password(self.s.email_address))

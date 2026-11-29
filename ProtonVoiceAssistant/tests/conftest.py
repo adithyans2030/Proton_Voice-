@@ -56,7 +56,8 @@ class FakePC:
     def open_file(self, path): self.opened.append(("file", path))
     def reveal(self, path): self.opened.append(("reveal", path))
     def run_in_terminal(self, args, cwd): self.ran = (args, cwd)
-    def find_files(self, query, kind="file"): return [p for p in self.files if query in p.name.lower()]
+    def find_files(self, query, kind="file", limit=5, seconds=5.0):
+        return [p for p in self.files if query in p.name.lower()][:limit]
     def set_theme(self, dark): self.dark = dark
     def radio(self, kind, state): self.radios = (kind, state); return "Allowed"
     def recycle_bin_count(self): return self.bin
@@ -106,7 +107,8 @@ class FakeLLM:
             return "Priya wants the report by Friday. Reply to confirm."
         return "Dear Manager,\n\nI request leave tomorrow.\n\nRegards"
 
-    def chat_stream(self, history, user_name="", now=None):
+    def chat_stream(self, history, user_name="", now=None, facts=None):
+        self.facts = facts
         self.chats.append(list(history))
         yield from self.answer.split(". ")
 
