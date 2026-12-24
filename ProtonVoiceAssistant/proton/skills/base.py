@@ -36,6 +36,7 @@ class Skills:
     llm: object | None = None       # proton.llm.LLM, for skills that write (documents, code, summaries)
     memory: object | None = None    # proton.memory.store.MemoryStore (facts + conversation history)
     learner: object | None = None   # proton.memory.learner.Learner
+    browser: object | None = None   # proton.browser.Browser, made when first used
     stores: dict[str, JsonStore] = field(default_factory=dict)
     state: dict = field(default_factory=dict)   # short-term memory: last answer, last code file, last alarm
 
@@ -57,5 +58,5 @@ class Skills:
 
 def load_all() -> None:
     """Import every skill module so their @skill handlers register."""
-    from proton.skills import (calc, calendar, core, email, home, lists, memory, pc, routines,  # noqa: F401
+    from proton.skills import (browse, calc, calendar, camera, core, email, home, lists, memory, narrate, pc, routines,  # noqa: F401
                                screen, system, timers, web, writing)

@@ -204,6 +204,45 @@ def _read_screen(s, a):
                  f"{seen.text[:MAX_TEXT]}") if seen.text.strip() else f"The window '{seen.title}' shows no readable text."
 
 
+def _page_text(page) -> str:
+    title, url, elements, text = page
+    names = ", ".join(dict.fromkeys(f"{e.role} '{e.name[:80]}'" for e in elements if e.name))
+    return f"Page: {title} ({url})\nCan be clicked or typed in: {names[:1200]}\nText:\n{text[:2400]}"
+
+
+def _browser_open(s, a):
+    from proton.browser import BrowserError, is_local
+    from proton.skills.browse import browser_of
+    url = a["url"].strip()
+    url = url if "://" in url else "https://" + url
+    if is_local(url):
+        return "Addresses on this PC or the home network can't be opened."
+    try:
+        return _clip(_page_text(browser_of(s).open(url)))
+    except BrowserError as exc:
+        return str(exc)
+
+
+def _browser_click(s, a):
+    from proton.browser import BrowserError
+    from proton.skills.browse import browser_of
+    try:
+        clicked = browser_of(s).click(a["name"], exact=True)
+        return _clip(f"Clicked '{clicked}'.\n{_page_text(browser_of(s).page())}")
+    except BrowserError as exc:
+        return str(exc)
+
+
+def _browser_type(s, a):
+    from proton.browser import BrowserError
+    from proton.skills.browse import browser_of
+    try:
+        field = browser_of(s).type(a["text"], a["field"], str(a.get("submit", "")).lower() == "true", exact=True)
+        return _clip(f"Typed into '{field}'.\n{_page_text(browser_of(s).page())}")
+    except BrowserError as exc:
+        return str(exc)
+
+
 def _web_search(s, a):
     from proton.skills.web import search
     try:
@@ -399,6 +438,17 @@ TOOLS: list[Tool] = [
          "read", _web_search, "Searching the web."),
     Tool("read_web_page", "Read the text of a web page.", {"url": (S, "http or https address", True)}, "read",
          _read_web_page, "Reading the page."),
+    Tool("browser_open", "Open a page in a real browser window. Use it when the user wants to browse, click or fill in "
+         "something, or when read_web_page returns nothing useful.", {"url": (S, "web address", True)}, "read",
+         _browser_open, "Opening the page."),
+    Tool("browser_click", "Click a link or button on the open browser page. The user is asked to confirm first.",
+         {"name": (S, "its name, as listed by browser_open", True)}, "danger", _browser_click,
+         describe=lambda a: f"I'm about to click {a.get('name')} on the page."),
+    Tool("browser_type", "Type into a box on the open browser page. The user is asked to confirm first.",
+         {"text": (S, "what to type", True), "field": (S, "the box's name, as listed by browser_open", True),
+          "submit": (B, "press Enter afterwards", False)}, "danger", _browser_type,
+         describe=lambda a: f"I'm about to type {a.get('text')} into {a.get('field')}"
+                            + (" and press Enter." if str(a.get("submit", "")).lower() == "true" else ".")),
     Tool("check_email", "How many unread emails and who they are from.", {}, "read", _check_email, "Checking your email."),
     Tool("read_latest_email", "Full text of the newest unread email.", {}, "read", _read_latest_email,
          "Reading your latest email."),

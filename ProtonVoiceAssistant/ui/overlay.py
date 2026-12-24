@@ -29,6 +29,8 @@ try:
 except ImportError:          # CPU/RAM bars just stay empty
     psutil = None
 
+from ui.hologram import Hologram
+
 STATE_IDLE      = "idle"
 STATE_LISTENING = "listening"
 STATE_THINKING  = "thinking"
@@ -142,6 +144,7 @@ class ProtonOverlay:
         self._menu.add_command(label="⏸  Pause", command=self._on_pause)
         self._menu.add_command(label="▶  Resume", command=self._on_resume)
         self._menu.add_command(label="⛶  Switch view   (Enter / Space)", command=self.toggle_view)
+        self._menu.add_command(label="◎  Hologram", command=self._toggle_hologram)
         self._menu.add_separator()
         self._menu.add_command(label="✕  Exit", command=self._on_exit)
         self.canvas.bind("<Button-3>", self._show_menu)
@@ -156,6 +159,7 @@ class ProtonOverlay:
         self._drag_x = self._drag_y = 0
         self._dragging = False
 
+        self.hologram = Hologram()
         self.wake_words = "Hey Nebula"             # shown in the console; the app sets it from the config
         self.pause_callback = None
         self.resume_callback = None
@@ -172,7 +176,7 @@ class ProtonOverlay:
         self._ui_queue.put(("text", text, auto_hide_sec))
 
     def set_view(self, view: str):
-        """'console' or 'compact'."""
+        """'console', 'compact', 'hologram' or 'hologram_off' (the orb has a window of its own)."""
         self._ui_queue.put(("view", view))
 
     def hide(self):
@@ -183,12 +187,20 @@ class ProtonOverlay:
 
     def run(self):
         self.root.mainloop()
+        self.hologram.hide()
 
     def stop(self):
         try:
             self.root.quit()
         except Exception:
             pass
+
+    def _show_hologram(self):
+        if not self.hologram.show():
+            self.show_text("The hologram needs Microsoft Edge or Google Chrome.")
+
+    def _toggle_hologram(self):
+        self.hologram.hide() if self.hologram.showing else self._show_hologram()
 
     def toggle_view(self):
         self._set_view(VIEW_COMPACT if self._view == VIEW_CONSOLE else VIEW_CONSOLE)
@@ -209,6 +221,10 @@ class ProtonOverlay:
                     if self._hide_timer:
                         self.root.after_cancel(self._hide_timer)
                     self._hide_timer = self.root.after(int(msg[2] * 1000), self._expire_text)
+                elif msg[0] == "view" and msg[1] == "hologram":
+                    self._show_hologram()
+                elif msg[0] == "view" and msg[1] == "hologram_off":
+                    self.hologram.hide()
                 elif msg[0] == "view":
                     self._set_view(msg[1])
                 elif msg[0] == "idle":

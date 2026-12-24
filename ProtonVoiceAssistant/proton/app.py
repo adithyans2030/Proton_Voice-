@@ -68,6 +68,8 @@ def build_dialog(settings: Settings, on_due=None, on_missed=None, with_llm: bool
     load_all()
     scheduler = Scheduler(settings.data_dir / "schedule.json", on_due=on_due or (lambda i: None), on_missed=on_missed)
     pc = WindowsPC(settings.data_dir, settings.app_aliases)
+    from proton.screen import choose_ocr
+    choose_ocr(settings.ocr, settings.models_dir)
     llm = LLM(settings.llm_url, settings.llm_model) if with_llm else None
     skills = Skills(settings=settings, scheduler=scheduler, pc=pc, net=Net(), mail=Mail(settings), llm=llm)
     skills.memory, skills.learner = build_memory(settings, llm)
@@ -262,6 +264,9 @@ class VoiceApp:
         if self.engine:
             self.engine.stopped.set()
             self.engine.interrupt()
+            browser = self.engine.dialog.skills.browser
+            if browser is not None:
+                browser.close()
         mic, self.mic = self.mic, None
         if mic:
             try:

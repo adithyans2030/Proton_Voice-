@@ -24,6 +24,17 @@ piper-tts==1.9.2
 # Memory: recall by meaning (bge-small, offline on the CPU)
 fastembed==0.9.1
 
+# Seeing: webcam pictures and the geometry around PaddleOCR's text boxes (the models run on onnxruntime)
+opencv-python-headless==5.1.0.95
+PyYAML==6.0.3
+winrt-runtime==4.2.1         # Windows' own OCR, the fallback
+winrt-Windows.Foundation==4!10.0.28000.3231
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231
+winrt-Windows.Globalization==4!10.0.28000.3231
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231
+winrt-Windows.Media.Ocr==4!10.0.28000.3231
+winrt-Windows.Storage.Streams==4!10.0.28000.3231
+
 # Online skills (only used when you ask) and email password storage
 requests==2.34.2
 keyring==25.7.0              # Windows Credential Manager

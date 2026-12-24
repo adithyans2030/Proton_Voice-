@@ -35,6 +35,8 @@ class FakePC:
     def close_app(self, name): self.closed.append(name); return [name or "active"]
     def active_window(self): return "Report.docx - Word"
     def clipboard(self): return "copied text"
+    def camera_look(self, models_dir): return self.view
+    def camera_read(self): return self.paper
     def screenshot(self): return "shot.png"
     def lock(self): self.locked = True
     def sleep(self): self.slept = True

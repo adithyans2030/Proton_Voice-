@@ -82,7 +82,11 @@ class Mic:
             try:
                 yield self._q.get(timeout=1.0)
             except queue.Empty:
-                if not self._stream.is_active():
+                try:
+                    active = self._stream.is_active()
+                except OSError:              # close() was called: Nebula is exiting
+                    return
+                if not active:
                     log.error("microphone stream stopped")
                     return
 
@@ -125,17 +129,53 @@ class WakeWord:
 
 
 class VAD:
-    """Silero voice-activity detector (bundled with openWakeWord): probability that a frame is speech."""
+    """Silero voice-activity detector (github.com/snakers4/silero-vad, MIT): probability that a frame is speech.
+
+    Uses the current Silero model (v6) when setup has put it in models/silero, otherwise the older one that
+    comes with openWakeWord. `scripts/compare_vad.py` compares the two.
+    """
+
+    CHUNK, CONTEXT = 512, 64          # v6 takes 32 ms at a time plus the last 4 ms of the chunk before
 
     def __init__(self, models_dir: Path):
-        from openwakeword.vad import VAD as Silero
-        self._vad = Silero(model_path=str(models_dir / "openwakeword" / "silero_vad.onnx"))
+        path = models_dir / "silero" / "silero_vad_v6.onnx"
+        self._old = None
+        if not path.exists():
+            from openwakeword.vad import VAD as Silero
+            self._old = Silero(model_path=str(models_dir / "openwakeword" / "silero_vad.onnx"))
+            return
+        import onnxruntime as ort
+        opts = ort.SessionOptions()
+        opts.inter_op_num_threads = opts.intra_op_num_threads = 1
+        self._session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+        self.reset()
 
     def prob(self, frame: np.ndarray) -> float:
-        return float(self._vad.predict(frame, frame_size=640))
+        if self._old is not None:
+            return float(self._old.predict(frame, frame_size=640))
+        # an 80 ms frame is two and a half chunks: what is left over waits for the next frame
+        pcm = np.concatenate([self._carry, frame.astype(np.float32) / 32768.0])
+        probs = []
+        while len(pcm) >= self.CHUNK:
+            chunk, pcm = pcm[:self.CHUNK], pcm[self.CHUNK:]
+            out, self._state = self._session.run(None, {
+                "input": np.concatenate([self._context, chunk])[None], "state": self._state, "sr": self._rate})
+            self._context = chunk[-self.CONTEXT:]
+            probs.append(float(out[0, 0]))
+        self._carry = pcm
+        if probs:
+            self._last = sum(probs) / len(probs)
+        return self._last
 
     def reset(self) -> None:
-        self._vad.reset_states()
+        if self._old is not None:
+            self._old.reset_states()
+            return
+        self._state = np.zeros((2, 1, 128), np.float32)
+        self._context = np.zeros(self.CONTEXT, np.float32)
+        self._carry = np.zeros(0, np.float32)
+        self._rate = np.array(RATE, np.int64)
+        self._last = 0.0
 
 
 class Endpointer:

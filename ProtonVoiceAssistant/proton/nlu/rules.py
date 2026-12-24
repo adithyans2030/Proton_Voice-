@@ -105,6 +105,20 @@ def _sleep(m, t):
     return Intent("assistant.sleep")
 
 
+_HOLOGRAM = r"(?: the| your| my)? (?:hologram|holographic (?:view|mode|display|orb|interface)|hologram (?:view|mode)|orb)"
+
+
+@rule(r"^(?:enter|open|show|show me|launch|start|bring up|switch to|go to|display|activate)" + _HOLOGRAM + r"$",
+      r"^hologram(?: view| mode)?(?: on)?$")
+def _ui_hologram(m, t):
+    return Intent("ui.hologram")
+
+
+@rule(r"^(?:exit|leave|close|hide|stop|turn off|deactivate)" + _HOLOGRAM + r"$", r"^hologram off$")
+def _ui_hologram_off(m, t):
+    return Intent("ui.hologram_off")
+
+
 # Switch the desktop robot between its small floating view and the full console ("space") view.
 _VIEW_THINGS = r"(?:space|console|interface|hud|command (?:center|centre)|big view|full view)"
 
@@ -256,6 +270,13 @@ def _compose(m, t):
     return Intent("write.notepad", {"text": what, "literal": literal})
 
 
+@rule(r"^(?:type|enter|write) (?P<text>.+?) (?:in|into|in to) (?:the )?(?P<field>[a-z0-9 ]+?) (?:box|field|bar)"
+      r"(?P<submit> and (?:press|hit) enter| and (?:submit|search))?$")
+def _browser_type(m, t):
+    return Intent("browser.type", {"text": m.group("text"), "field": m.group("field"),
+                                   "submit": bool(m.group("submit"))})
+
+
 @rule(r"^(?:type|dictate|type out|type in|write out)(?: this| the following)? (?P<text>.+)$")
 def _type(m, t):
     return Intent("type.text", {"text": m.group("text")})
@@ -264,6 +285,72 @@ def _type(m, t):
 @rule(r"^(?:copy (?:that|it|this|what you said|the answer)(?: to (?:the |my )?clipboard)?|copy to (?:the )?clipboard)$")
 def _copy(m, t):
     return Intent("clipboard.copy")
+
+
+# ── Copied text -> audio file ────────────────────────────────────────────────
+
+@rule(r"^(?:narrate|record) (?:my |the )?(?:clipboard|copied text|text i copied|what i copied)$",
+      r"^(?:turn|convert|make) (?:my |the )?(?:clipboard|copied text|text i copied|what i copied) (?:in ?to|to) "
+      r"(?:an? )?(?:audio|recording|audio ?book|audio file|voice recording)$",
+      r"^(?:make|create) (?:an? )?(?:audio file|recording|audio recording|audio) (?:of|from) "
+      r"(?:my |the )?(?:clipboard|copied text|text i copied|what i copied)$")
+def _narrate(m, t):
+    return Intent("narrate.clipboard")
+
+
+# ── The camera and Nebula's own browser ──────────────────────────────────────
+
+_CAMERA = r"(?: (?:through|with|on|in|from|using) (?:the |my |your )?(?:camera|webcam))"
+
+
+@rule(r"^(?:what|who)(?: (?:do|can|are))?(?: you)? see(?:ing)?(?: right now| now)?" + _CAMERA + r"?$",
+      r"^(?:have a |take a )?look(?: around| at (?:me|this))?" + _CAMERA + r"$", r"^look around(?: the room)?$",
+      r"^what(?:'s| is) (?:in front of (?:you|the camera|the laptop)|(?:on|in) (?:the |my )?(?:camera|webcam))$",
+      r"^what am i holding(?: up)?$")
+def _camera_look(m, t):
+    return Intent("camera.look")
+
+
+@rule(r"^how many people (?:(?:do|can) )?(?:you )?(?:see|are (?:here|there|in (?:the|this|my) room))" + _CAMERA + r"?$",
+      r"^is (?:anyone|anybody|someone|somebody) (?:here|there|behind me|in (?:the|this|my) room)$")
+def _camera_count(m, t):
+    return Intent("camera.count")
+
+
+@rule(r"^(?:do you )?see (?:a |an |any |my |the )?(?P<o>[a-z ]+?)(?P<cam>" + _CAMERA + r")?$",
+      r"^is there (?:a |an |any )?(?P<o>[a-z ]+?)(?P<cam>" + _CAMERA + r")$")
+def _camera_find(m, t):
+    from proton.vision import known_object
+    if known_object(m.group("o")) or m.group("cam"):       # "can you see a problem with this" is for chat
+        return Intent("camera.find", {"object": m.group("o")})
+    return None
+
+
+@rule(r"^read (?:this|that|it|what i(?:'m| am) holding)" + _CAMERA + r"$",
+      r"^read (?:this|the|my) (?:paper|letter|label|sign|receipt|card|book|packet|note i(?:'m| am) holding)" + _CAMERA + r"?$",
+      r"^what does (?:this|the) (?:paper|letter|label|sign|receipt|card|packet) say$")
+def _camera_read(m, t):
+    return Intent("camera.read")
+
+
+@rule(r"^browse (?:to )?(?:the )?(?P<site>.+?)(?: (?:website|site))?$",
+      r"^(?:open|go to) (?P<site>.+?) in your (?:own )?browser$")
+def _browser_open(m, t):
+    if re.search(r"\b(?:and|then)\b", m.group("site")):
+        return None                                        # several steps: a job for the agent
+    return Intent("browser.open", {"site": m.group("site")})
+
+
+@rule(r"^(?:click|press|tap)(?: on)?(?: the)? (?P<target>.+?)(?: (?:button|link|tab|checkbox))?$")
+def _browser_click(m, t):
+    if re.search(r"\b(?:and|then)\b", m.group("target")):
+        return None
+    return Intent("browser.click", {"target": m.group("target")})
+
+
+@rule(r"^(?:stop|finish) browsing$", r"^close (?:your|nebula's) (?:own )?browser$")
+def _browser_close(m, t):
+    return Intent("browser.close")
 
 
 # ── The screen (before "open ...", "copy that", maths) ──────────────────────
@@ -786,10 +873,14 @@ def _google(m, t):
 
 
 @rule(r"^(?:what(?:'s| is| are) (?:the )?|tell me (?:the )?|read (?:me )?(?:the )?|give me (?:the )?|any |play (?:the )?)?"
-      r"(?:latest |top |today's |todays |current |breaking )?(?:news|headlines)(?: today| now| headlines)?"
+      r"(?:latest |top |today's |todays |current |breaking )?(?P<kind>world |global |international |finance |financial |"
+      r"business |market |markets )?(?:news|headlines)(?: today| now| headlines)?"
       r"(?: (?:about|on|in|for|from) (?P<topic>.+))?$")
 def _news(m, t):
-    return Intent("news.get", {"topic": m.group("topic")})
+    kind = (m.group("kind") or "").strip()
+    if kind and not m.group("topic"):
+        return Intent("news.briefing", {"kind": "world" if kind in ("world", "global", "international") else "finance"})
+    return Intent("news.get", {"topic": " ".join(w for w in (kind, m.group("topic")) if w) or None})
 
 
 @rule(r"^(?:search|look up|search the web|search online|search the internet)(?: for| about)? (?P<q>.+)$",

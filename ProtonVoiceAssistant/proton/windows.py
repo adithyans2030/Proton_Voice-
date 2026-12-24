@@ -46,6 +46,7 @@ DEFAULT_ALIASES = {
 }
 
 WEBSITES = {
+    "world monitor": "https://worldmonitor.app", "finance monitor": "https://finance.worldmonitor.app",
     "youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
     "github": "https://github.com", "netflix": "https://www.netflix.com", "amazon": "https://www.amazon.in",
     "wikipedia": "https://en.wikipedia.org", "instagram": "https://www.instagram.com", "linkedin": "https://www.linkedin.com",
@@ -224,6 +225,16 @@ class WindowsPC:
         """Text in the active window (Windows OCR), as proton.screen.ScreenText, or None if there's no window."""
         from proton.screen import read_active_window
         return read_active_window()
+
+    def camera_look(self, models_dir):
+        """What the webcam sees (list of proton.vision.Seen); the camera is on only while taking the picture."""
+        from proton.vision import look
+        return look(models_dir)
+
+    def camera_read(self) -> list[str]:
+        """Lines of text held up to the webcam."""
+        from proton.vision import read_text
+        return read_text()
 
     def active_window(self) -> str | None:
         import pygetwindow as gw

@@ -47,6 +47,12 @@ MULTI_STEP = re.compile(
 )
 
 
+# The browser tools are offered only for requests like these: more tools to choose from make a small model
+# pick the wrong one more often.
+BROWSING = re.compile(r"\b(?:brows\w*|web ?sites?|web ?pages?|sites?|click|links?|sign (?:in|up)|log ?in|fill)\b|https?:"
+                      r"|\b[\w-]+\.(?:com|org|net|in|io|dev|ai|edu|gov|co)\b", re.I)
+
+
 def looks_multi_step(text: str) -> bool:
     return bool(MULTI_STEP.search(text))
 
@@ -132,7 +138,9 @@ class Agent:
         if s.settings.persona == "butler":
             from proton.persona import chat_persona
             system += "\n" + chat_persona(s.settings.address, s.settings.user_name)
-        run = Run(self, [{"role": "system", "content": system}, {"role": "user", "content": goal}])
+        tools = self.tools if BROWSING.search(goal) else \
+            {n: t for n, t in self.tools.items() if not n.startswith("browser_")}
+        run = Run(self, [{"role": "system", "content": system}, {"role": "user", "content": goal}], tools)
         log.info("agent task: %r", goal)
         return Reply(sentences=run.steps(), kind="agent")
 
@@ -140,8 +148,8 @@ class Agent:
 class Run:
     """One task. Kept alive across a confirmation so it can continue after the user says yes."""
 
-    def __init__(self, agent: Agent, messages: list[dict]):
-        self.agent, self.messages = agent, messages
+    def __init__(self, agent: Agent, messages: list[dict], tools: dict[str, Tool]):
+        self.agent, self.messages, self.tools = agent, messages, tools
         self.calls, self.started = 0, time.monotonic()
         self.spoken_progress: set[str] = set()
         self.used: set[str] = set()      # tools actually run in this task
@@ -173,7 +181,7 @@ class Run:
             self.calls += 1
             try:
                 t0 = time.perf_counter()
-                msg = self.agent.llm.chat_tools(self.messages, [t.schema() for t in self.agent.tools.values()],
+                msg = self.agent.llm.chat_tools(self.messages, [t.schema() for t in self.tools.values()],
                                                 model=self.agent.model)
                 log.info("agent step %d: model took %.2fs", self.calls, time.perf_counter() - t0)
             except OllamaBroken as exc:
@@ -210,7 +218,7 @@ class Run:
                         args = json.loads(args)
                     except json.JSONDecodeError:
                         args = {}
-                tool = self.agent.tools.get(name)
+                tool = self.tools.get(name)
                 if tool is None:
                     self.messages.append({"role": "tool", "tool_name": name,
                                           "content": f"There is no tool called {name}. Use only the listed tools."})

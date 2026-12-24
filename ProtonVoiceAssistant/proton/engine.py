@@ -214,7 +214,7 @@ class Engine:
             self.interrupt()
             self._set(IDLE)
             return
-        if reply.action in ("console", "compact"):
+        if reply.action in ("console", "compact", "hologram", "hologram_off"):
             self.on_ui(reply.action)
         spoken = []
         if reply.sentences is not None:

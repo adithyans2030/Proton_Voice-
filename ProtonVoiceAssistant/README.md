@@ -15,7 +15,7 @@ something that needs it (weather, web search, Wikipedia, YouTube, email, smart-h
 | Stage | What Proton uses | Notes |
 |---|---|---|
 | Wake word | "Nebula": the speech detector finds each spoken snippet and Whisper `tiny.en` (offline, ~0.7 s) checks it | "Nebula …" or "Hey Nebula …" wakes it; the name alone works too, since nothing in everyday speech sounds like it. Uses some CPU while people talk nearby. `[wake_word] phrase` takes another name, `"omi"` (the old name; a bare "Omi" needs a request after it because it sounds like "oh my"), or `"hey_jarvis"` (openWakeWord). |
-| End of speech | Silero VAD | Listens up to 5 s for you to start; stops 0.8 s after you finish (15 s max). |
+| End of speech | Silero VAD v6 | Listens up to 5 s for you to start; stops 0.8 s after you finish (15 s max). |
 | Speech-to-text | faster-whisper `base.en`, CPU, int8 | About 1.1 s for a short command on this PC. |
 | Understanding | 1) fixed phrase rules (instant, exact numbers) 2) local LLM (Ollama `gemma2:2b`) | The LLM only *rewrites* odd requests into a standard command; it never runs anything itself. |
 | Dialog | follow-up questions ("For how long?"), yes/no confirmations, "repeat that", chat memory | Risky actions (shutdown, restart, sleep, sending email, clearing lists) always ask first. |
@@ -54,6 +54,23 @@ crash or an Ollama update), so you never need to start it by hand.
 
 Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 
+## Built with (added 2026-12-24)
+
+| Project | What it does here | Licence |
+|---|---|---|
+| [silero-vad](https://github.com/snakers4/silero-vad) v6 | Hears where speech starts and stops. In `scripts/compare_vad.py` (synthetic speech) it caught 82% of speech under loud fan noise; the older version caught 40%. | MIT |
+| [ultralytics](https://github.com/ultralytics/ultralytics) YOLO26 nano | Recognises 80 everyday things through the webcam. The camera is on only while it takes the one picture you asked for, which is never saved. | **AGPL-3.0**: sharing or hosting Nebula with it means publishing your source under the AGPL, or buying a licence |
+| [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv6 tiny | Reads text on the screen and on paper. In `scripts/compare_ocr.py` it got 1.3% of characters wrong on dark-editor code, against 15.7% for Windows OCR. It takes about 3 s on a page full of text (Windows: 0.2 s); `[screen] ocr = "windows"` switches back. | Apache-2.0 |
+| [playwright-mcp](https://github.com/microsoft/playwright-mcp) | A Chrome window Nebula can drive, with an empty profile (none of your logins). When the agent wants to click or type, it asks you first. Needs Node.js. | Apache-2.0 |
+| [CosyVoice](https://github.com/QwenAudio/CosyVoice) 300M | Makes audio files from copied text. It isn't the speaking voice: on a GTX 1650 it takes about 9 s before the first word. Optional, 8 GB: `scripts/setup_cosyvoice.ps1`. | Apache-2.0 |
+| [ultron-by-sagar-builds](https://github.com/SAGAR-TAMANG/ultron-by-sagar-builds) | The hologram window: its original 3D scene and hand gestures. Click GESTURES or press G, then pinch and move one hand to spin the orb, or pinch both hands and spread them to zoom. The hand tracker ([MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache-2.0) runs on this PC, and the camera is on only while gestures are. | MIT |
+
+`scripts/full_test.py` tries the whole application with spoken commands in place of the microphone.
+
+[friday-tony-stark-demo](https://github.com/SAGAR-TAMANG/friday-tony-stark-demo) has no licence and runs on paid cloud
+services, so none of its code is used. The world and finance news and the World Monitor sites are Nebula's own
+versions of its ideas.
+
 ## Things to say (after "Hey Nebula")
 
 | | Examples |
@@ -66,6 +83,11 @@ Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 | Volume & media | volume up · set the volume to 30 percent · mute · next song · pause · play Believer by Imagine Dragons |
 | Display | set brightness to 70 · dim the screen · take a screenshot · read my clipboard |
 | Reading the screen | what am I looking at · what does this error mean · summarise this page · what's the deadline in this email · read my screen · copy the text on my screen |
+| Seeing (webcam) | what do you see · can you see my phone · how many people are in the room · read this paper |
+| Nebula's browser | browse to wikipedia · click on Sign up · type red shoes into the search box and press enter · stop browsing |
+| Recordings | turn my clipboard into audio (makes a WAV file from the text you copied) |
+| Hologram | show the hologram · close the hologram (also in the robot's right-click menu) |
+| News | what's the news · what's the world news · give me the finance headlines · open world monitor |
 | Apps & sites | open Chrome · open YouTube · launch Visual Studio Code · close Notepad · close this window |
 | PC | lock the computer · battery · how's my computer doing · shut down / restart the computer (asks first) · cancel the shutdown |
 | Online | what's the weather · will it rain tomorrow · weather in Mumbai · search for … · look up Alan Turing on Wikipedia |

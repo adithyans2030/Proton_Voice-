@@ -1,4 +1,7 @@
-"""Seeing the screen: capture the active window and read its text with Windows' built-in OCR.
+"""Seeing the screen: capture the active window and read its text, with PaddleOCR or Windows' built-in OCR.
+
+`[screen] ocr` in config.toml picks the reader: "paddle" makes far fewer mistakes, "windows" is quicker
+(scripts/compare_ocr.py measures both). If PaddleOCR isn't installed or fails, Windows OCR takes over.
 
 Only on request, only the active window (not every monitor), in memory: the picture is never saved, and only
 the recognised text is used. Nebula's own robot and speech bubble are blanked out first, because the bubble
@@ -132,7 +135,28 @@ async def _ocr_async(img) -> list[str]:
     return [line.text for line in result.lines]
 
 
+_paddle_models = None                              # the models folder when PaddleOCR is the chosen reader
+
+
+def choose_ocr(engine: str, models_dir) -> None:
+    global _paddle_models
+    from proton import paddle_ocr
+    _paddle_models = models_dir if engine == "paddle" and paddle_ocr.available(models_dir) else None
+    if engine == "paddle" and _paddle_models is None:
+        log.info("the PaddleOCR models aren't installed; using Windows OCR")
+
+
 def ocr(img) -> list[str]:
+    if _paddle_models is not None:
+        from proton import paddle_ocr
+        try:
+            return paddle_ocr.read(img, _paddle_models)
+        except Exception:
+            log.exception("PaddleOCR failed; using Windows OCR")
+    return windows_ocr(img)
+
+
+def windows_ocr(img) -> list[str]:
     if max(img.size) > 9000:                       # Windows OCR's limit is 10000 px
         scale = 9000 / max(img.size)
         img = img.resize((int(img.width * scale), int(img.height * scale)))

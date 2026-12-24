@@ -32,6 +32,9 @@ keep_conversations_days = 90 # conversation history older than this is deleted; 
 phrase = "nebula"            # "nebula" (say "Nebula ..." or "Hey Nebula ..."), "omi" (the old name), or "hey_jarvis"
 threshold = 0.5              # hey_jarvis only: 0..1; raise it if it wakes by itself, lower it if it misses you
 
+[screen]
+ocr = "paddle"               # reads text on screen and camera: "paddle" (more accurate) or "windows" (faster)
+
 [microphone]
 device = ""                  # part of the microphone's name; empty = Windows default
 
@@ -78,6 +81,7 @@ class Settings:
     wake_threshold: float = 0.5
     wake_phrase: str = "nebula"
     mic_device: str = ""
+    ocr: str = "paddle"
     llm_model: str = "qwen2.5:3b"
     llm_url: str = "http://127.0.0.1:11434"
     code_model: str | None = None
@@ -148,6 +152,7 @@ def load_settings(home: Path | None = None) -> Settings:
     settings.wake_threshold = float(raw.get("wake_word", {}).get("threshold", settings.wake_threshold))
     settings.wake_phrase = str(raw.get("wake_word", {}).get("phrase", settings.wake_phrase)).strip() or "nebula"
     settings.mic_device = str(raw.get("microphone", {}).get("device", ""))
+    settings.ocr = str(raw.get("screen", {}).get("ocr", settings.ocr)).strip().lower()
     llm = raw.get("llm", {})
     settings.llm_model = str(llm.get("model", settings.llm_model))
     settings.llm_url = str(llm.get("url", settings.llm_url)).rstrip("/")

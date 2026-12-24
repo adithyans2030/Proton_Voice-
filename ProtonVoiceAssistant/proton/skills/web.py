@@ -233,6 +233,37 @@ def news(s, intent):
     return Reply(lead + " ... ".join(t.rstrip(".") + "." for t in titles))
 
 
+FEEDS = {
+    "world": {"BBC": "https://feeds.bbci.co.uk/news/world/rss.xml", "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml",
+              "New York Times": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"},
+    "finance": {"BBC Business": "https://feeds.bbci.co.uk/news/business/rss.xml",
+                "New York Times": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+                "Economic Times": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"},
+}
+
+
+@skill("news.briefing")
+def news_briefing(s, intent):
+    """The top story from each of several outlets, fetched at the same time."""
+    import xml.etree.ElementTree as ET
+    from concurrent.futures import ThreadPoolExecutor
+    kind = intent.slots["kind"]
+
+    def top(feed):
+        outlet, url = feed
+        try:
+            title = ET.fromstring(s.net.get_text(url)).findtext("./channel/item/title")
+        except (requests.RequestException, ET.ParseError) as exc:
+            log.warning("no news from %s: %s", outlet, exc)
+            return None
+        return f"{outlet}: {title.strip().rstrip('.')}." if title else None
+    with ThreadPoolExecutor(len(FEEDS[kind])) as pool:
+        stories = [t for t in pool.map(top, FEEDS[kind].items()) if t]
+    if not stories:
+        return Reply("I can't reach the news sites right now.")
+    return Reply(f"The {kind} headlines. " + " ... ".join(stories))
+
+
 # ── Music ────────────────────────────────────────────────────────────────────
 
 @skill("music.play")
