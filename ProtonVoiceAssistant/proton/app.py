@@ -134,6 +134,10 @@ class VoiceApp:
         if self.ui:
             self.ui.show_text(text, seconds)
 
+    def _view(self, view):
+        if self.ui and hasattr(self.ui, "set_view"):
+            self.ui.set_view(view)
+
     def start(self) -> None:
         threading.Thread(target=self._boot, name="boot", daemon=True).start()
 
@@ -205,7 +209,8 @@ class VoiceApp:
             if "error" in stt_box:
                 raise stt_box["error"]
             self.engine = Engine(settings=s, dialog=dialog, speaker=speaker, wake=wake, vad=vad, stt=stt_box["stt"],
-                                 sounds=sounds, on_state=self._state, on_text=self._text)
+                                 sounds=sounds, on_state=self._state, on_text=self._text,
+                                 on_ui=self._view)
             self.engine.routine_runner = build_routine_runner(dialog, llm, announce=self.engine.say)
             if dialog.skills.learner is not None:   # what it learns appears in the speech bubble (not spoken)
                 dialog.skills.learner.notify = lambda t: self._text(t, 8)
@@ -214,6 +219,8 @@ class VoiceApp:
             llm_ok = llm.server_up() if llm else False
             if llm:
                 threading.Thread(target=self._start_llm, args=(llm,), name="llm-start", daemon=True).start()
+            from proton.screen import warm_up
+            threading.Thread(target=warm_up, name="ocr-warm", daemon=True).start()
             self.ready.set()
             self._state("idle")
             self._text("Say 'Hey Omi'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)

@@ -105,6 +105,22 @@ def _sleep(m, t):
     return Intent("assistant.sleep")
 
 
+# Switch the desktop robot between its small floating view and the full console ("space") view.
+_VIEW_THINGS = r"(?:space|console|interface|hud|command (?:center|centre)|big view|full view)"
+
+
+@rule(r"^(?:enter|open|show|launch|start|bring up|switch to|go to|show me)(?: the| your| my)? " + _VIEW_THINGS +
+      r"(?: mode| view)?$")
+def _ui_console(m, t):
+    return Intent("ui.console")
+
+
+@rule(r"^(?:exit|leave|close|hide|minimi[sz]e|shrink)(?: the| your| my)? " + _VIEW_THINGS + r"(?: mode| view)?$",
+      r"^(?:go |switch )?(?:back )?(?:to )?(?:compact|small|mini) (?:mode|view)$")
+def _ui_compact(m, t):
+    return Intent("ui.compact")
+
+
 # ── Routines and memory (before reminders, so "every day at 7 remind me to ..." is a routine) ──
 
 _WEEKDAY_NAMES = r"monday|tuesday|wednesday|thursday|friday|saturday|sunday"
@@ -248,6 +264,51 @@ def _type(m, t):
 @rule(r"^(?:copy (?:that|it|this|what you said|the answer)(?: to (?:the |my )?clipboard)?|copy to (?:the )?clipboard)$")
 def _copy(m, t):
     return Intent("clipboard.copy")
+
+
+# ── The screen (before "open ...", "copy that", maths) ──────────────────────
+
+_SCREEN_THING = r"(?:screen|window|page|article|email|mail|document|doc|text|chat|message|pdf|website|site|post|thread)"
+
+
+@rule(r"^(?:summari[sz]e|sum up|give me (?:a |the )?(?:summary|gist) of|tl ?dr)(?: (?:this|that|the|my))?(?: "
+      + _SCREEN_THING + r")?(?: for me)?$", r"^what(?:'s| is) the gist(?: of (?:this|that))?$")
+def _screen_summary(m, t):
+    return Intent("screen.summary")
+
+
+@rule(r"^(?:read|read out|read me)(?: what(?:'s| is) on)? (?:my |the |this )?(?:screen|window|page)(?: out| to me)?$",
+      r"^read (?:this|that|it)(?: out)?(?: to me| for me)?$", r"^what does (?:it|this|that)(?: screen| window| page)? say$")
+def _screen_read(m, t):
+    return Intent("screen.read")
+
+
+@rule(r"^copy (?:the |all the |all )?text (?:on|from|in) (?:my |the |this )?" + _SCREEN_THING + r"$",
+      r"^copy (?:what(?:'s| is) on )?(?:my |the )?screen$")
+def _screen_copy(m, t):
+    return Intent("screen.copy")
+
+
+@rule(r"^what(?:'s| is) on (?:my |the )?screen$", r"^what am i looking at$", r"^(?:can you )?see my screen$",
+      r"^look at (?:my |the |this )?(?:screen|window|page)$", r"^what(?:'s| is) (?:this|that)(?: window| page)?$")
+def _screen_describe(m, t):
+    return Intent("screen.describe")
+
+
+@rule(r"^what (?:does|do) (?:this|that|the) (?:error|message|warning|code|line|notification|popup)s?"
+      r"(?: on (?:my|the) screen)? mean$",
+      r"^explain (?:this|that|the) (?:error|message|warning|code|screen|page|function|chart|table|graph|email|text)"
+      r"(?: to me)?(?: on (?:my|the) screen)?$",
+      r"^(?:how do i|how can i|how to) fix (?:this|that) (?:error|problem|issue|bug)$",
+      r"^what(?:'s| is) wrong (?:here|with (?:this|my) code)$",
+      r"\b(?:on (?:my|the) screen|(?:in|on|from|according to) this " + _SCREEN_THING + r"|(?:this|that) (?:email|mail|article|document|page|"
+      r"chat|message|error|code|website|post) (?:say|says|mean|means|about))\b")
+def _screen_ask(m, t):
+    # "close this window", "reply to this email" etc. are commands, not questions about the screen
+    if re.match(r"^(?:close|minimi[sz]e|maximi[sz]e|switch|open|go to|bookmark|scroll|zoom|save|print|share|delete|"
+                r"reply|send|forward|take|turn)\b", t):
+        return None
+    return Intent("screen.ask", {"question": t})
 
 
 # ── Calculations, conversions, chance ────────────────────────────────────────
@@ -691,8 +752,7 @@ def _system(m, t):
     return Intent("system.status")
 
 
-@rule(r"\bwhat (?:window|app|application|program) (?:is|am i)\b", r"\bwhat am i looking at\b",
-      r"\bwhat(?:'s| is) on (?:my |the )?screen\b", r"\bactive window\b")
+@rule(r"\bwhat (?:window|app|application|program) (?:is|am i)\b", r"\bactive window\b")
 def _window(m, t):
     return Intent("window.active")
 

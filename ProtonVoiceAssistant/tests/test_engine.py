@@ -154,6 +154,16 @@ def test_sleep_mutes_until_resume(make):
     assert eng.state == LISTENING
 
 
+def test_view_commands_switch_the_robot_window(make):
+    eng = make(["enter space", "exit space"])
+    views = []
+    eng.on_ui = views.append
+    eng.run(frames((WAKE, 1), (SPEECH, 6), (QUIET, 12)))
+    assert wait_for(lambda: views == ["console"])
+    eng.run(frames((WAKE, 1), (SPEECH, 6), (QUIET, 12)))
+    assert wait_for(lambda: views == ["console", "compact"])
+
+
 def test_one_breath_request_skips_listening(make, env):
     eng = make([])                                   # the transcriber must not even be needed
     eng.run(frames((ONE_BREATH, 1)))

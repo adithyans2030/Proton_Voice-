@@ -220,6 +220,11 @@ class WindowsPC:
                     log.warning("could not close window %r", w.title)
         return closed
 
+    def read_screen(self):
+        """Text in the active window (Windows OCR), as proton.screen.ScreenText, or None if there's no window."""
+        from proton.screen import read_active_window
+        return read_active_window()
+
     def active_window(self) -> str | None:
         import pygetwindow as gw
         w = gw.getActiveWindow()

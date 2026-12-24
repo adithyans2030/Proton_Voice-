@@ -192,6 +192,18 @@ def _summarize_file(s, a):
     return f"Summary of the whole document{sampled}:\n{summary}"
 
 
+def _read_screen(s, a):
+    try:
+        seen = s.pc.read_screen()
+    except Exception as exc:
+        return f"Could not read the screen: {exc}"
+    if seen is None:
+        return "There is no window to look at."
+    from proton.screen import MAX_TEXT
+    return _clip(f"Window: {seen.title} ({seen.app})\nText read from it (OCR, may contain errors):\n"
+                 f"{seen.text[:MAX_TEXT]}") if seen.text.strip() else f"The window '{seen.title}' shows no readable text."
+
+
 def _web_search(s, a):
     from proton.skills.web import search
     try:
@@ -381,6 +393,8 @@ TOOLS: list[Tool] = [
          "when the user wants a summary of a file.",
          {"path": (S, "full path from search_files", True), "focus": (S, "what to pay attention to", False)},
          "read", _summarize_file, "Reading the whole document. This can take a minute."),
+    Tool("read_screen", "Read the text in the window the user is looking at right now (an error, an email, a page).",
+         {}, "read", _read_screen, "Looking at your screen."),
     Tool("web_search", "Search the web. Returns titles, links and snippets.", {"query": (S, "search words", True)},
          "read", _web_search, "Searching the web."),
     Tool("read_web_page", "Read the text of a web page.", {"url": (S, "http or https address", True)}, "read",

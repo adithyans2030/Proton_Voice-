@@ -23,7 +23,7 @@ ACTIONS = {"timer.set", "timer.cancel", "alarm.set", "alarm.cancel", "reminder.s
            "brightness.up", "brightness.down", "app.open", "app.close", "screenshot", "power.lock", "power.abort",
            "theme.set", "radio.set", "calendar.add", "routine.add", "routine.delete", "memory.add", "memory.forget",
            "music.play", "search.youtube", "search.google", "web.open", "clipboard.copy", "alarm.snooze",
-           "write.notepad", "code.write", "home.set"}
+           "write.notepad", "code.write", "home.set", "screen.copy"}
 # Skills that *tell* something: a "sir" at the end of the first sentence fits ("It's 2 PM, sir.").
 INFO = {"time.now", "date.today", "weather.get", "system.battery", "system.status", "system.uptime", "net.ip",
         "net.status", "calc.math", "calc.convert", "calc.currency", "timer.remaining", "alarm.list", "reminder.list",

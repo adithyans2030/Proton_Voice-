@@ -58,4 +58,4 @@ class Skills:
 def load_all() -> None:
     """Import every skill module so their @skill handlers register."""
     from proton.skills import (calc, calendar, core, email, home, lists, memory, pc, routines,  # noqa: F401
-                               system, timers, web, writing)
+                               screen, system, timers, web, writing)

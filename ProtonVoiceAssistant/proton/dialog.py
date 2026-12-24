@@ -303,8 +303,9 @@ class Dialog:
 
         if intent and intent.name == "repeat":
             return Reply(self.last_text or "I haven't said anything yet.")
-        if intent and intent.name.startswith(("routine.", "memory.")):
-            return self._run(intent, raw)             # "every day at 9 ... and ..." is a routine, not a task for now
+        if intent and intent.name.startswith(("routine.", "memory.", "screen.")):
+            return self._run(intent, raw)             # "every day at 9 ... and ..." is a routine, not a task for now;
+                                                      # "summarise this page" is the screen, not a file
         if self.agent is not None and looks_multi_step(text) and self.agent.ready():
             return self.agent.start(raw)              # several steps: let the agent plan and use tools
         if intent:

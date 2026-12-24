@@ -181,9 +181,17 @@ def I(text):  # noqa: E743 - short helper for the table below
     ("Turn the fan off", "home.set", {"device": "fan", "state": "off"}),
     ("Tell me a joke", "joke", {}),
     ("Read my clipboard", "clipboard.read", {}),
-    ("What am I looking at?", "window.active", {}),
+    ("What am I looking at?", "screen.describe", {}),
     ("Thank you", "thanks", {}),
     ("Stop listening", "assistant.sleep", {}),
+    ("Enter space", "ui.console", {}),
+    ("Hey Omi, open the console.", "ui.console", {}),
+    ("Show the interface", "ui.console", {}),
+    ("Exit space", "ui.compact", {}),
+    ("Close the console", "ui.compact", {}),
+    ("Go back to compact mode", "ui.compact", {}),
+    ("Open control panel", "app.open", {}),
+    ("Full screen", "window.maximize", {}),
 ])
 def test_rules(text, name, slots):
     got = I(text)

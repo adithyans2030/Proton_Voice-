@@ -84,6 +84,16 @@ def sleep(s, intent):
     return Reply("Microphone off. Right-click me and choose Resume when you need me.", action="sleep")
 
 
+@skill("ui.console")
+def ui_console(s, intent):
+    return Reply("Console view.", action="console")
+
+
+@skill("ui.compact")
+def ui_compact(s, intent):
+    return Reply("Compact view.", action="compact")
+
+
 @skill("alarm.snooze")
 def snooze(s, intent):
     import time as _time

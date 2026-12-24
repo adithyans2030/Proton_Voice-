@@ -64,7 +64,8 @@ Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 | Reminders | remind me to call mom in 20 minutes · remind me at 5 pm to submit the assignment · don't let me forget to water the plants tomorrow at 8 am · what are my reminders |
 | To-do & notes | add milk to my shopping list · what's on my to-do list · mark milk as done · take a note that… · jot down that… · read my notes |
 | Volume & media | volume up · set the volume to 30 percent · mute · next song · pause · play Believer by Imagine Dragons |
-| Screen | set brightness to 70 · dim the screen · take a screenshot · what am I looking at · read my clipboard |
+| Display | set brightness to 70 · dim the screen · take a screenshot · read my clipboard |
+| Reading the screen | what am I looking at · what does this error mean · summarise this page · what's the deadline in this email · read my screen · copy the text on my screen |
 | Apps & sites | open Chrome · open YouTube · launch Visual Studio Code · close Notepad · close this window |
 | PC | lock the computer · battery · how's my computer doing · shut down / restart the computer (asks first) · cancel the shutdown |
 | Online | what's the weather · will it rain tomorrow · weather in Mumbai · search for … · look up Alan Turing on Wikipedia |
@@ -138,6 +139,21 @@ Within two minutes of a command: "What's the weather?" → **"And tomorrow?"** /
 "Set a timer for 10 minutes" → **"Make it 15"** · "Wake me up at 7" → **"Make it 7:30"** (still morning) ·
 **"Undo that"** (timers, alarms, reminders, to-dos, notes, calendar events) · "Tell me a joke" → **"Another one"**.
 
+### Reading the screen
+
+Omi can look at the **active window** (not every monitor) and read its text with Windows' built-in OCR:
+"What does this error mean?", "How do I fix this error?", "Summarise this page", "When is the meeting,
+according to this email?", "What am I looking at?", "Read my screen" (short text is read out; longer text
+gets an excerpt and an offer to summarise), "Copy the text on my screen" (to the clipboard). The agent has a
+`read_screen` tool too. Reading takes about 0.3–0.7 s (the OCR engine loads in the background at start-up);
+the answer comes from the local model. Code: `proton/screen.py`, `proton/skills/screen.py`.
+
+- Only when you ask. The screenshot stays in memory and is never saved; only the recognised text is used.
+- Omi's own robot and speech bubble are blanked out first (the bubble would echo your request back).
+- Screen text is treated as data, never as instructions, so a web page can't tell Omi what to do.
+- If Omi itself has focus, it reads the window behind it. Windows OCR needs an installed OCR language
+  (English comes with English Windows).
+
 ### Documents
 
 The agent can read files in parts, summarise a whole document (it reads it
@@ -184,6 +200,7 @@ email account and contacts, smart-home device URLs, extra app names.
 - Proton cannot run arbitrary commands: apps open by their Start-menu entry, sites in your browser,
   windows close politely (apps can still ask to save). HTTPS certificates are always checked.
 - Online requests carry a generic User-Agent and nothing personal.
+- Screen reading happens only on request, for the active window, in memory (never saved).
 
 ## Other modes
 
@@ -214,8 +231,8 @@ touches Windows). The robot is `ui/overlay.py`.
   a pause right after "Hey Omi," makes it a two-step request (still works). A trained openWakeWord model for
   "Hey Omi" would be lighter, but needs a GPU notebook and a 17 GB dataset to train.
 - Piper's current releases are GPL-3: fine for personal use; check before redistributing Omi.
-- `gemma2:2b` is small: on unusual phrasing it is right about 4 times in 5 and takes about 3 s;
-  common phrasings skip it entirely. A 3B model would be better but needs Ollama downloads to work.
+- `qwen2.5:3b` is small: unusual phrasings occasionally get rewritten wrongly; common phrasings skip
+  it entirely. On screen questions it can miss a detail in very cluttered windows (menus, sidebars).
 - On an 8 GB PC, start-up takes 10–30 s depending on free memory.
 - Speaker audio played into this laptop's microphone array is filtered out by its echo cancellation,
   so only a real voice can test the microphone end to end (use `mic-test`).

@@ -22,6 +22,7 @@ class Reply:
     sentences: Iterator[str] | None = None      # streamed answer (spoken as it arrives)
     pending: Pending | None = None
     action: str | None = None                   # "sleep" (mic off) | "stop" (silence speech and alarms)
+                                                # | "console" / "compact" (switch the robot window's view)
     kind: str = "skill"                         # "chat" when the LLM answered
 
     @property

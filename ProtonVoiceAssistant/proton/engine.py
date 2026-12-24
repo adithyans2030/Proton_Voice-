@@ -57,10 +57,11 @@ class Timing:
 class Engine:
     def __init__(self, *, settings, dialog: Dialog, speaker, wake, vad, stt, sounds,
                  on_state: Callable[[str], None] = lambda s: None,
-                 on_text: Callable[[str, float], None] = lambda t, secs: None):
+                 on_text: Callable[[str, float], None] = lambda t, secs: None,
+                 on_ui: Callable[[str], None] = lambda view: None):
         self.settings, self.dialog, self.speaker = settings, dialog, speaker
         self.wake, self.vad, self.stt, self.sounds = wake, vad, stt, sounds
-        self.on_state, self.on_text = on_state, on_text
+        self.on_state, self.on_text, self.on_ui = on_state, on_text, on_ui
         self.state = IDLE
         self._lock = threading.RLock()
         self._turn = 0                     # bumped on every barge-in; stale workers check it and stop
@@ -213,6 +214,8 @@ class Engine:
             self.interrupt()
             self._set(IDLE)
             return
+        if reply.action in ("console", "compact"):
+            self.on_ui(reply.action)
         spoken = []
         if reply.sentences is not None:
             for sentence in reply.sentences:
