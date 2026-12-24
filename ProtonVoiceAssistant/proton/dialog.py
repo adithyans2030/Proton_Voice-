@@ -14,7 +14,7 @@ import re
 import time
 
 from proton.agent.loop import looks_multi_step
-from proton.llm import OllamaBroken
+from proton.llm import OllamaBroken, RewriteFailed
 from proton.nlu import rules
 from proton.nlu.parse import normalize
 from proton.reply import Pending, Reply, confirm
@@ -32,6 +32,12 @@ READ_ONLY = {"weather.get", "time.now", "date.today", "joke", "volume.get", "sys
              "calendar.list", "todo.list", "timer.remaining", "alarm.list", "reminder.list", "note.read",
              "email.check", "window.active", "help", "news.get", "net.ip", "net.status", "system.uptime",
              "system.top", "briefing", "calc.math", "calc.convert", "random.coin"}
+# The LLM may only turn a sentence into one of these if the user's own words ask for it.
+WRITES_NEED_ASKING = {"calendar.add", "todo.add", "reminder.set", "alarm.set", "note.add", "timer.set",
+                      "routine.add", "memory.add"}
+ASKED_TO_WRITE = re.compile(r"\b(?:remind|reminder|alarm|wake|calendar|schedule|book|meeting|appointment|event|"
+                            r"note|jot|write down|list|to do|todo|add|put|save|set|timer|countdown|remember|"
+                            r"don't let me forget|dont let me forget)\b")
 RISKY_AFTER_REWRITE = {"power.shutdown", "power.restart", "power.sleep", "power.logoff", "email.send", "app.close",
                        "todo.clear", "recycle.empty", "radio.set", "code.run", "type.text"}
 
@@ -60,7 +66,46 @@ class Dialog:
         if reply.text and reply.sentences is None:
             self.last_text = reply.text
             self.skills.state["last_text"] = reply.text
+        if reply.sentences is not None:           # streamed: remember it once it has all been said
+            reply.sentences = self._remembered(raw, reply.sentences, reply.kind)
+        else:
+            self._remember_turn(raw, reply.text, reply.kind)
         return reply
+
+    # ── memory ────────────────────────────────────────────────────────────────
+
+    def _remembered(self, raw: str, sentences, kind: str):
+        said = []
+        for s in sentences:
+            said.append(s)
+            yield s
+        self._remember_turn(raw, " ".join(said), kind)
+
+    def _remember_turn(self, raw: str, reply_text: str, kind: str) -> None:
+        """Log the exchange, and let the learner look for lasting facts in conversational turns."""
+        mem = self.skills.memory
+        actions = "; ".join(self.skills.state.pop("agent_actions", []))
+        try:
+            if mem is not None:
+                mem.log_turn(raw, reply_text, kind, actions)
+            if self.skills.learner is not None and kind in ("chat", "agent"):
+                self.skills.learner.observe(raw, reply_text)
+        except Exception:
+            log.exception("could not store the conversation in memory")
+
+    def _memories_for(self, raw: str) -> list[str]:
+        """What chat should know right now: related facts, and related things said in past conversations."""
+        mem = self.skills.memory
+        if mem is None:
+            return []
+        try:
+            facts = mem.relevant_facts(raw)
+            past = [f"On {r['ts'][:10]} the user said \"{r['user'][:120]}\" and you answered \"{r['reply'][:160]}\""
+                    for r in mem.search_turns(raw, k=2, min_score=0.7) if r["kind"] in ("chat", "agent")]
+            return facts + past
+        except Exception:
+            log.exception("memory recall failed")
+            return []
 
     def set_pending(self, pending: Pending) -> None:
         """Something running in the background (the agent) needs a yes/no from the user."""
@@ -114,6 +159,8 @@ class Dialog:
 
         try:
             kind, command = self.llm.rewrite(raw)
+        except RewriteFailed:
+            return self._chat(raw)          # the model is up but gave nothing usable twice: just answer it
         except Exception as exc:
             log.warning("LLM rewrite failed: %s", exc)
             return Reply(str(exc)) if isinstance(exc, OllamaBroken) else self._llm_down()
@@ -121,6 +168,9 @@ class Dialog:
         rewritten = rules.parse(normalize(command)) if command else None
         if kind == "question" and rewritten and rewritten.name in READ_ONLY:
             return self._run(rewritten, command)      # "how's it looking outside" -> "what's the weather"
+        if kind == "command" and rewritten and rewritten.name in WRITES_NEED_ASKING and not ASKED_TO_WRITE.search(text):
+            log.info("ignoring rewrite to %s: the user didn't ask for one", rewritten.name)
+            rewritten = None       # "I start work at 9" is a fact about you, not "add work to my calendar"
         if kind == "command" and rewritten:
             if rewritten.name not in ("yes", "no", "stop", "cancel", "repeat"):
                 if rewritten.name in RISKY_AFTER_REWRITE:
@@ -141,12 +191,12 @@ class Dialog:
         self.last_chat_at = self.clock()
         user_name = self.skills.settings.user_name
         history = list(self.history)
+        memories = self._memories_for(raw)
 
         def sentences():
             spoken = []
             try:
-                for s in self.llm.chat_stream(history, user_name=user_name, now=self.skills.now(),
-                                                 facts=self.skills.store("memory", {"facts": []}).load()["facts"]):
+                for s in self.llm.chat_stream(history, user_name=user_name, now=self.skills.now(), facts=memories):
                     spoken.append(s)
                     yield s
             except Exception as exc:

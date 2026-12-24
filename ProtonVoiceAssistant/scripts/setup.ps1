@@ -24,6 +24,9 @@ if (-not (Test-Path (Join-Path $models "whisper-base.en\model.bin"))) {
     & $py -I -c "import sys; from faster_whisper import download_model; download_model('base.en', output_dir=sys.argv[1])" (Join-Path $models "whisper-base.en")
 }
 
+Write-Host "Downloading the memory search model (bge-small, about 65 MB)"
+& $py -I -c "import sys; from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir=sys.argv[1])" $models
+
 Write-Host ""
 Write-Host "Done. Next:"
 Write-Host "  - Ollama with gemma2:2b gives Proton its conversation skills (ollama pull gemma2:2b)."

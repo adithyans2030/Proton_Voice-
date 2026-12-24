@@ -9,7 +9,7 @@ NOW = datetime(2026, 11, 19, 14, 0)  # a Thursday afternoon
 
 
 @pytest.mark.parametrize("raw,expected", [
-    ("Hey Jarvis, set a timer for twenty-five minutes.", "set a timer for 25 minutes"),
+    ("Hey Omi, set a timer for twenty-five minutes.", "set a timer for 25 minutes"),
     ("Can you please wake me up at 7.30 a.m.?", "wake me up at 7:30 am"),
     ("Set volume to 40%.", "set volume to 40 percent"),
     ("Add milk to my to-do list.", "add milk to my to do list"),

@@ -24,7 +24,7 @@ log = logging.getLogger("proton.agent")
 MAX_STEPS = 8
 MAX_SECONDS = 150
 
-SYSTEM = """You are Jarvis, a voice assistant running on the user's Windows PC. You are carrying out a task using tools.
+SYSTEM = """You are Omi, a voice assistant running on the user's Windows PC. You are carrying out a task using tools.
 Rules:
 - Do EVERY part of the request by calling a tool for each action (reminder, note, to-do, email...) BEFORE your final answer.
 - Call one tool at a time when a later step needs an earlier result.
@@ -124,8 +124,8 @@ class Agent:
 
     def start(self, goal: str) -> Reply:
         s = self.skills
-        facts = known_facts(s)
-        facts_text = ("Known facts about the user:\n" + "\n".join(f"- {f}" for f in facts[-20:]) + "\n") if facts else ""
+        facts = known_facts(s, goal)
+        facts_text = ("Known facts about the user:\n" + "\n".join(f"- {f}" for f in facts[:12]) + "\n") if facts else ""
         name = f" The user's name is {s.settings.user_name}." if s.settings.user_name else ""
         contacts = f" Saved email contacts: {', '.join(s.settings.contacts)}." if s.settings.contacts else ""
         system = SYSTEM.format(facts=facts_text, today=s.now().strftime("%A %d %B %Y, %I:%M %p"), name=name + contacts)
@@ -146,12 +146,17 @@ class Run:
 
     def _execute(self, tool: Tool, args: dict) -> str:
         self.used.add(tool.name)
+        if tool.risk != "read":    # remembered with the conversation: "which file did you email Priya?"
+            brief = ", ".join(f"{k}={str(v)[:80]}" for k, v in args.items() if k not in ("body", "content"))
+            self.agent.skills.state.setdefault("agent_actions", []).append(f"{tool.name}({brief})")
+        t0 = time.perf_counter()
         try:
             result = tool.run(self.agent.skills, args)
         except Exception as exc:
             log.exception("tool %s failed", tool.name)
             result = f"Tool failed: {exc}"
-        log.info("agent tool %s(%s) -> %r", tool.name, json.dumps(args)[:200], result[:200])
+        log.info("agent tool %s(%s) took %.2fs -> %r", tool.name, json.dumps(args)[:200], time.perf_counter() - t0,
+                 result[:200])
         return result
 
     def _add_result(self, tool: Tool, result: str) -> None:
@@ -164,8 +169,10 @@ class Run:
         while self.calls < MAX_STEPS and time.monotonic() - self.started < MAX_SECONDS:
             self.calls += 1
             try:
+                t0 = time.perf_counter()
                 msg = self.agent.llm.chat_tools(self.messages, [t.schema() for t in self.agent.tools.values()],
                                                 model=self.agent.model)
+                log.info("agent step %d: model took %.2fs", self.calls, time.perf_counter() - t0)
             except OllamaBroken as exc:
                 yield str(exc)
                 return

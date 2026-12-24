@@ -260,22 +260,18 @@ def _calculate(s, a):
 
 # ── write tools ──────────────────────────────────────────────────────────────
 
-def _memory(s):
-    return s.store("memory", {"facts": []})
-
-
 def _remember(s, a):
-    fact = a["fact"].strip()
-    def add(d):
-        if fact.lower() not in (f.lower() for f in d["facts"]):
-            d["facts"].append(fact)
-            d["facts"] = d["facts"][-50:]
-    _memory(s).update(add)
-    return "Saved to memory."
+    if s.memory is None:
+        return "Memory is not available."
+    _, new = s.memory.add_fact(a["fact"], source="agent")
+    return "Saved to memory." if new else "Already in memory."
 
 
-def known_facts(s) -> list[str]:
-    return _memory(s).load()["facts"]
+def known_facts(s, about: str = "") -> list[str]:
+    """Facts relevant to this task (plus the newest few), from long-term memory."""
+    if s.memory is None:
+        return []
+    return s.memory.relevant_facts(about) if about else [r["text"] for r in s.memory.facts(limit=20)]
 
 
 def _add_todo(s, a):

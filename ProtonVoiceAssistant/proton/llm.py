@@ -64,9 +64,10 @@ REWRITE_SCHEMA = {
 def chat_system_prompt(user_name: str, now: datetime, facts: list[str] | None = None) -> str:
     who = f"You are talking to {user_name}. " if user_name else ""
     if facts:
-        who += "Things the user asked you to remember: " + "; ".join(facts[-20:]) + ". "
+        who += ("What you remember about the user and your past conversations (use it only when it is relevant, "
+                "and never mention this list): " + "; ".join(facts[:14]) + ". ")
     return (
-        "You are Jarvis, a voice assistant running entirely on the user's own PC. " + who +
+        "You are Omi, a voice assistant running entirely on the user's own PC. " + who +
         "Calm, precise, a touch of dry wit, never rude. Your words are spoken aloud, so: answer in one to three "
         "short sentences, plain spoken English, no markdown, no lists, no emojis, no asterisks. "
         "If you are not sure of a fact, say so briefly instead of guessing. You cannot browse the internet in "
@@ -84,6 +85,10 @@ def clean_for_speech(text: str) -> str:
     text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.M)
     text = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+class RewriteFailed(ValueError):
+    """The model answered, but not with a usable command, even after a retry."""
 
 
 class OllamaBroken(RuntimeError):
@@ -182,19 +187,30 @@ class LLM:
         except requests.RequestException as exc:
             log.warning("LLM warm-up failed: %s", exc)
 
-    def rewrite(self, utterance: str) -> tuple[str, str]:
-        """('command', 'set a timer for 20 minutes') or ('question', ''). Raises on connection problems."""
+    def rewrite(self, utterance: str, attempts: int = 2) -> tuple[str, str]:
+        """('command', 'set a timer for 20 minutes') or ('question', '').
+        Unusable output (bad JSON, missing fields, wrong kind) is retried once, a little less deterministically;
+        after that RewriteFailed is raised (the dialog then answers as chat). Connection problems raise as-is."""
         messages = [{"role": "system", "content": REWRITE_SYSTEM}]
         for q, a in REWRITE_EXAMPLES:
             messages += [{"role": "user", "content": q}, {"role": "assistant", "content": json.dumps(a)}]
         messages.append({"role": "user", "content": utterance})
-        r = self._post("/api/chat", timeout=self.timeout, json={
-            "model": self.model, "stream": False, "format": REWRITE_SCHEMA, "keep_alive": "30m",
-            "options": {"temperature": 0, "num_predict": 60}, "messages": messages})
-        r.raise_for_status()
-        data = json.loads(r.json()["message"]["content"])
-        kind = data.get("kind") if data.get("kind") in ("command", "question") else "question"
-        return kind, str(data.get("command", "")).strip()
+        problem = ""
+        for attempt in range(attempts):
+            r = self._post("/api/chat", timeout=self.timeout, json={
+                "model": self.model, "stream": False, "format": REWRITE_SCHEMA, "keep_alive": "30m",
+                "options": {"temperature": 0 if attempt == 0 else 0.3, "num_predict": 60}, "messages": messages})
+            r.raise_for_status()
+            try:
+                data = json.loads(r.json()["message"]["content"])
+                kind, command = data["kind"], str(data.get("command", "")).strip()
+                if kind not in ("command", "question") or (kind == "command" and not command):
+                    raise ValueError(f"unusable rewrite {data!r}")
+                return kind, command
+            except (ValueError, KeyError, TypeError) as exc:
+                problem = str(exc)[:120]
+                log.warning("rewrite attempt %d unusable: %s", attempt + 1, problem)
+        raise RewriteFailed(problem)
 
     def has_model(self, model: str) -> bool:
         try:
@@ -212,6 +228,16 @@ class LLM:
             "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 600}})
         r.raise_for_status()
         return r.json()["message"]
+
+    def structured(self, system: str, prompt: str, schema: dict, model: str | None = None,
+                   num_predict: int = 300, timeout: float = 60) -> dict:
+        """A JSON answer that follows `schema` (Ollama structured output)."""
+        r = self._post("/api/chat", timeout=timeout, json={
+            "model": model or self.model, "stream": False, "format": schema, "keep_alive": "30m",
+            "options": {"temperature": 0, "num_predict": num_predict},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
+        r.raise_for_status()
+        return json.loads(r.json()["message"]["content"])
 
     def generate(self, system: str, prompt: str, num_predict: int = 800, model: str | None = None,
                  timeout: float = 180, temperature: float = 0.3) -> str:

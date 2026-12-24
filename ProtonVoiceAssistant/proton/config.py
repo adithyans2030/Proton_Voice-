@@ -11,18 +11,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG = """\
-# Proton settings. Restart Proton after editing.
+# Omi settings. Restart Omi after editing.
 
 [assistant]
 user_name = "Adi"            # how Proton addresses you; leave empty for no name
-voice = "David"              # an installed Windows voice: David, Zira or Hazel
+voice = "piper:en_US-lessac-medium"   # natural offline voice; or a Windows voice: David, Zira or Hazel
 speech_rate = 1              # -10 (slow) .. 10 (fast)
 follow_up_seconds = 0        # >0: after answering, keep listening this long without the wake word
                              # (like Alexa's Follow-Up Mode; off by default so room chatter isn't acted on)
 city = "Bangalore"           # default place for the weather
 
+[memory]
+learn = true                 # learn lasting facts about you from conversations (shown as "Remembered: ...")
+keep_conversations_days = 90 # conversation history older than this is deleted; facts stay until you say "forget"
+
 [wake_word]
-threshold = 0.5              # 0..1; raise it if Proton wakes up by itself, lower it if it misses you
+phrase = "omi"               # "omi" (say "Hey Omi ..." or "Omi, <request>") or "hey_jarvis"
+threshold = 0.5              # hey_jarvis only: 0..1; raise it if it wakes by itself, lower it if it misses you
 
 [microphone]
 device = ""                  # part of the microphone's name; empty = Windows default
@@ -60,16 +65,19 @@ smtp_port = 587
 class Settings:
     home: Path
     user_name: str = "Adi"
-    voice: str = "David"
+    voice: str = "piper:en_US-lessac-medium"
     speech_rate: int = 1
     follow_up_seconds: float = 0.0
     city: str = "Bangalore"
     wake_threshold: float = 0.5
+    wake_phrase: str = "omi"
     mic_device: str = ""
     llm_model: str = "qwen2.5:3b"
     llm_url: str = "http://127.0.0.1:11434"
     code_model: str | None = None
     agent_model: str = "qwen2.5:3b"
+    memory_learn: bool = True
+    memory_days: int = 90
     email_address: str = ""
     imap_server: str = "imap.gmail.com"
     smtp_server: str = "smtp.gmail.com"
@@ -121,12 +129,16 @@ def load_settings(home: Path | None = None) -> Settings:
     settings.follow_up_seconds = float(a.get("follow_up_seconds", settings.follow_up_seconds))
     settings.city = str(a.get("city", settings.city))
     settings.wake_threshold = float(raw.get("wake_word", {}).get("threshold", settings.wake_threshold))
+    settings.wake_phrase = str(raw.get("wake_word", {}).get("phrase", settings.wake_phrase)).strip() or "omi"
     settings.mic_device = str(raw.get("microphone", {}).get("device", ""))
     llm = raw.get("llm", {})
     settings.llm_model = str(llm.get("model", settings.llm_model))
     settings.llm_url = str(llm.get("url", settings.llm_url)).rstrip("/")
     settings.code_model = str(llm.get("code_model", "")).strip() or None
     settings.agent_model = str(llm.get("agent_model", settings.agent_model)).strip()
+    mem = raw.get("memory", {})
+    settings.memory_learn = bool(mem.get("learn", settings.memory_learn))
+    settings.memory_days = max(1, int(mem.get("keep_conversations_days", settings.memory_days)))
     em = raw.get("email", {})
     settings.email_address = str(em.get("address", ""))
     settings.imap_server = str(em.get("imap_server", settings.imap_server))

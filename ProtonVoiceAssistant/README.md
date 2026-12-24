@@ -71,7 +71,7 @@ Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 | Agent (multi-step) | find the marketing report and email a summary to Priya · check the weather and then add umbrella to my list · search the web for X and then save it as a note · remind me to call mom in 30 minutes and remember Priya is my manager |
 
 | Routines | every weekday at 9 am check my email and tell me anything urgent · every morning give me my briefing · every day at 7:30 pm remind me to drink water · what routines do I have · delete the email routine |
-| Memory | remember that Priya is my manager · what do you remember about me · forget that I prefer tea · forget everything |
+| Memory | remember that Priya is my manager · what do you remember about me · what did you just learn · what did I ask you yesterday · forget that · stop remembering |
 | Documents | summarise my project report (the whole file, however long) · find my report and email it to Priya as an attachment |
 
 ### Routines (proactive)
@@ -86,10 +86,33 @@ How a routine runs, safest first: "remind me to …" is simply announced; a read
 weather, news, email, calendar…) runs the skill directly (about 3 s); anything else goes to the agent
 **without** the email-sending tool, because nobody may be there to say yes.
 
-### Memory and documents
+### Memory: Proton keeps learning
 
-"Remember that …" saves a fact (up to 50) that both chat and the agent use, so "email my manager" works
-once you've said who that is. The agent can read files in parts, summarise a whole document (it reads it
+Proton remembers in two ways, both in `%LOCALAPPDATA%\Proton\data\memory.db` on your PC:
+
+- **Facts about you.** Say "remember that …", or just talk: when you mention something lasting ("my sister
+  Anu's birthday is on 3 March", "I work at TCS"), Proton picks it up in the background and shows
+  *Remembered: …* in the speech bubble. A changed fact replaces the old one (*Updated: …*). It learns only from
+  your own words (never from its own advice), never from questions or passing moods ("I'm tired"), and never
+  stores anything that looks like a password, PIN, OTP or card/account number.
+- **Conversation history.** Every exchange (and what the agent did) is kept for 90 days, so you can ask
+  "what did I ask you yesterday?" or "what was that movie you recommended?".
+
+Before answering, Proton recalls the facts and past conversations **related to what you just said**
+(by meaning, using the offline `bge-small` model), so "what should I get my sister?" knows she loves painting.
+
+| Say | |
+|---|---|
+| what did you just learn · what do you remember about me | see what it knows |
+| forget that · forget that I prefer tea · forget everything | remove facts |
+| stop remembering / don't remember this · start remembering again | pause saving and learning |
+
+Settings (`config.toml`, `[memory]`): `learn = false` turns automatic learning off (explicit "remember that"
+still works); `keep_conversations_days` sets how long history is kept.
+
+### Documents
+
+The agent can read files in parts, summarise a whole document (it reads it
 in sections and combines the notes: ~30 s for a 20-page report), and attach one file (from your user
 folder, up to 20 MB) to an email; the confirmation names the attachment.
 
@@ -146,7 +169,7 @@ email account and contacts, smart-home device URLs, extra app names.
 ## Development
 
 ```powershell
-& $py -m pytest                     # 308 tests, no microphone or network needed
+& $py -m pytest                     # 335 tests, no microphone or network needed
 & $py scripts\eval_agent.py         # agent reliability on 10 real tasks (needs Ollama; changes nothing)
 & $py scripts\eval_llm.py           # LLM fallback check (needs Ollama)
 ```

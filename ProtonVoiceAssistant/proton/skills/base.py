@@ -34,6 +34,8 @@ class Skills:
     now: Callable[[], datetime] = datetime.now
     mail: object | None = None      # proton.skills.email.Mail
     llm: object | None = None       # proton.llm.LLM, for skills that write (documents, code, summaries)
+    memory: object | None = None    # proton.memory.store.MemoryStore (facts + conversation history)
+    learner: object | None = None   # proton.memory.learner.Learner
     stores: dict[str, JsonStore] = field(default_factory=dict)
     state: dict = field(default_factory=dict)   # short-term memory: last answer, last code file, last alarm
 

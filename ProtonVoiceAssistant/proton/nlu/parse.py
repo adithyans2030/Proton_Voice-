@@ -10,6 +10,7 @@ from datetime import date, datetime, time, timedelta
 # ── Normalisation ────────────────────────────────────────────────────────────
 
 _FILLERS = [
+    r"^(?:hey|hi|ok|okay|hello) (?:omi|omie|omee|ommy|oumi|omy)\b", r"^(?:omi|omie|omee|ommy|oumi)\b",
     r"\bhey jarvis\b", r"\bok(?:ay)? jarvis\b", r"\bjarvis\b",
     r"^(?:um+|uh+|so|okay|ok|hey|well)\b",
     r"\b(?:can|could|would|will) you(?: please)?\b", r"\bplease\b", r"\bkindly\b",

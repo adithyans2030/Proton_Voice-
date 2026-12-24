@@ -123,7 +123,7 @@ def shutdown(s, intent):
 
     def do():
         s.pc.shutdown(restart=restart, delay=30)
-        return Reply(f"The computer will {verb} in 30 seconds. Say Hey Jarvis, cancel the shutdown, to stop it.")
+        return Reply(f"The computer will {verb} in 30 seconds. Say Hey Omi, cancel the shutdown, to stop it.")
     return confirm(f"Are you sure you want to {verb} the computer? Unsaved work will be lost.", do)
 
 

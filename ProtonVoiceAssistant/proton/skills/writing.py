@@ -76,7 +76,7 @@ def _llm_or_reply(s):
 def write_notepad(s, intent):
     raw = intent.slots.get("_raw", intent.slots["text"])
     if intent.slots.get("literal"):
-        text = _strip_command(raw, [r"^\W*(?:hey jarvis\W*)?(?:open notepad and )?(?:write|type|put|jot)(?: me| down)?\s+",
+        text = _strip_command(raw, [r"^\W*(?:(?:hey |ok |okay |hi )?(?:omi|jarvis)\W*)?(?:open notepad and )?(?:write|type|put|jot)(?: me| down)?\s+",
                                     r"\s+(?:in|into|on|to)\s+(?:a\s+)?(?:new\s+)?(?:notepad|text file|file|document)(?: file)?[.!]?$"])
         path = _unique(_folder(s, "Writing"), time.strftime("note_%Y-%m-%d_%H%M"), ".txt")
         path.write_text(text + "\n", encoding="utf-8")
@@ -115,7 +115,7 @@ def write_notepad(s, intent):
 @skill("type.text")
 def type_text(s, intent):
     raw = intent.slots.get("_raw", intent.slots["text"])
-    text = _strip_command(raw, [r"^\W*(?:hey jarvis\W*)?(?:type|dictate|write)(?: out| in)?(?: this| the following)?[:,]?\s*"])
+    text = _strip_command(raw, [r"^\W*(?:(?:hey |ok |okay |hi )?(?:omi|jarvis)\W*)?(?:type|dictate|write)(?: out| in)?(?: this| the following)?[:,]?\s*"])
     if not text:
         return Reply("What should I type?")
     time.sleep(0.4)          # let focus settle back on your window

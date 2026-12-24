@@ -18,6 +18,9 @@ pillow==13.0.0               # screenshots
 psutil==7.2.2                # battery, CPU, memory
 pywin32==312
 
+# Memory: recall by meaning (bge-small, offline on the CPU)
+fastembed==0.9.1
+
 # Online skills (only used when you ask) and email password storage
 requests==2.34.2
 keyring==25.7.0              # Windows Credential Manager

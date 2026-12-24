@@ -37,6 +37,23 @@ def single_instance() -> bool:
     return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
+def build_memory(settings: Settings, llm):
+    """Long-term memory (facts + conversation history, recall by meaning) and the learner that feeds it."""
+    from proton.memory.learner import Learner
+    from proton.memory.store import Embedder, MemoryStore
+    store = MemoryStore(settings.data_dir / "memory.db", Embedder(settings.models_dir), settings.memory_days)
+    moved = store.import_json_facts(settings.data_dir / "memory.json")
+    if moved:
+        log.info("moved %d facts from memory.json into memory.db", moved)
+    pruned = store.prune()
+    if pruned:
+        log.info("deleted %d conversations older than %d days", pruned, settings.memory_days)
+    threading.Thread(target=store.embedder.embed, args=(["warm up"],), name="embed-warm", daemon=True).start()
+    learner = Learner(store, llm, settings.llm_model, notify=lambda t: log.info("learned: %s", t),
+                      enabled=settings.memory_learn and llm is not None)
+    return store, learner
+
+
 def build_dialog(settings: Settings, on_due=None, on_missed=None, with_llm: bool = True):
     """The non-audio half: skills, scheduler and dialog. Used by the voice app and by `proton text`."""
     from proton.dialog import Dialog
@@ -52,12 +69,24 @@ def build_dialog(settings: Settings, on_due=None, on_missed=None, with_llm: bool
     pc = WindowsPC(settings.data_dir, settings.app_aliases)
     llm = LLM(settings.llm_url, settings.llm_model) if with_llm else None
     skills = Skills(settings=settings, scheduler=scheduler, pc=pc, net=Net(), mail=Mail(settings), llm=llm)
+    skills.memory, skills.learner = build_memory(settings, llm)
     threading.Thread(target=pc.apps.load, name="app-index", daemon=True).start()
     dialog = Dialog(skills, llm)
     if llm is not None and settings.agent_model:
         from proton.agent.loop import Agent
         dialog.agent = Agent(skills, llm, settings.agent_model, ask=dialog.set_pending)
     return dialog, scheduler, llm
+
+
+def build_wake(settings: Settings, vad_class):
+    """"omi" (default): tiny Whisper on each spoken snippet. "hey_jarvis": the openWakeWord model."""
+    from proton.wake import KeywordWake, WhisperWake
+    phrase = settings.wake_phrase.lower().replace(" ", "_")
+    if phrase in ("hey_jarvis", "jarvis"):
+        return KeywordWake(settings.models_dir, "hey_jarvis_v0.1", settings.wake_threshold)
+    wake = WhisperWake(settings.models_dir, vad_class(settings.models_dir))   # its own speech detector
+    wake.warm()
+    return wake
 
 
 def build_routine_runner(dialog, llm, announce):
@@ -97,9 +126,9 @@ class VoiceApp:
 
     def _boot(self) -> None:
         try:
-            from proton.audio import VAD, Mic, Sounds, Transcriber, WakeWord
+            from proton.audio import VAD, Mic, Sounds, Transcriber
             from proton.engine import Engine
-            from proton.tts import Speaker
+            from proton.tts import make_speaker
 
             s = self.settings
             self._state("thinking")
@@ -118,14 +147,17 @@ class VoiceApp:
             missed = []
             dialog, scheduler, llm = build_dialog(s, on_due=lambda i: self.engine and self.engine.on_due(i),
                                                   on_missed=missed.extend)
-            speaker = Speaker(s.voice, s.speech_rate)
-            wake, vad, sounds = WakeWord(s.models_dir), VAD(s.models_dir), Sounds(s.home / "sounds")
+            speaker = make_speaker(s.voice, s.models_dir, s.speech_rate)
+            vad, sounds = VAD(s.models_dir), Sounds(s.home / "sounds")
+            wake = build_wake(s, VAD)
             stt_thread.join()
             if "error" in stt_box:
                 raise stt_box["error"]
             self.engine = Engine(settings=s, dialog=dialog, speaker=speaker, wake=wake, vad=vad, stt=stt_box["stt"],
                                  sounds=sounds, on_state=self._state, on_text=self._text)
             self.engine.routine_runner = build_routine_runner(dialog, llm, announce=self.engine.say)
+            if dialog.skills.learner is not None:   # what it learns appears in the speech bubble (not spoken)
+                dialog.skills.learner.notify = lambda t: self._text(t, 8)
             self.mic = Mic(s.mic_device)
             scheduler.start()
             llm_ok = llm.server_up() if llm else False
@@ -133,7 +165,7 @@ class VoiceApp:
                 threading.Thread(target=self._start_llm, args=(llm,), name="llm-start", daemon=True).start()
             self.ready.set()
             self._state("idle")
-            self._text("Say 'Hey Jarvis'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)
+            self._text("Say 'Hey Omi'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)
             log.info("Proton %s ready in %.1fs; mic=%s; voice=%s; llm=%s", __version__, time.perf_counter() - t0,
                      self.mic.device_name, speaker.voice_name, "ok" if llm_ok else "starting")
             if missed:
@@ -203,17 +235,17 @@ def run_headless(settings: Settings) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
-    p = argparse.ArgumentParser(prog="proton", description="Local voice assistant. Say 'Hey Jarvis'.")
+    p = argparse.ArgumentParser(prog="proton", description="Omi, a local voice assistant. Say 'Hey Omi'.")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("run", help="start with the desktop robot (default)")
     sub.add_parser("headless", help="start without the robot; status in the console")
-    t = sub.add_parser("text", help="type to Proton instead of speaking (for testing)")
+    t = sub.add_parser("text", help="type to Omi instead of speaking (for testing)")
     t.add_argument("--speak", action="store_true", help="also speak the replies")
     sim = sub.add_parser("simulate", help="run the whole voice pipeline on a 16 kHz mono WAV file")
     sim.add_argument("wav", type=Path)
     sub.add_parser("mic-test", help="show live wake-word and speech levels for 15 seconds")
     sub.add_parser("set-email-password", help="store your email app password in Windows Credential Manager")
-    a = sub.add_parser("autostart", help="start Proton when you log in")
+    a = sub.add_parser("autostart", help="start Omi when you log in")
     a.add_argument("action", choices=["install", "uninstall", "status"])
     args = p.parse_args(argv)
 

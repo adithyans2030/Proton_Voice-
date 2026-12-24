@@ -159,7 +159,7 @@ def test_memory(env):
     assert env.say("Remember that my manager is Priya") == "I already knew that."
     env.say("Remember that I prefer tea over coffee")
     assert env.say("What do you remember about me?") == \
-        "Here's what I remember: your manager is priya; you prefer tea over coffee."
+        "Here's what I remember: you prefer tea over coffee; your manager is priya."   # newest first
     env.say("Why is the sky blue?")
     assert "my manager is priya" in env.llm.facts                    # chat knows the facts too
     assert env.say("Forget that I prefer tea") == "Forgotten: you prefer tea over coffee."

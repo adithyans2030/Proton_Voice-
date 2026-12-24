@@ -1,14 +1,20 @@
 """The voice loop: idle -> (wake word) listening -> thinking -> speaking -> idle, like an Echo.
 
-One thread reads the microphone and does wake-word / endpoint detection (cheap, every 80 ms).
+One thread reads the microphone and does wake-word / endpoint detection (every 80 ms).
 Transcription, understanding and speaking run on a worker thread so the wake word keeps working
-while Proton talks: saying "Hey Jarvis" mid-answer (barge-in) silences it and starts listening.
+while Omi talks: saying "Hey Omi" mid-answer (barge-in) silences it and starts listening.
+"Omi, what time is it?" in one breath skips the listening step: the wake detector already heard it.
+
+Every request's timings (listening, transcription, understanding, time to first word) go to the log and
+to logs/timings.jsonl; scripts/timing_report.py summarises them.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterable
 
@@ -25,7 +31,27 @@ log = logging.getLogger("proton.engine")
 IDLE, LISTENING, THINKING, SPEAKING, SLEEPING = "idle", "listening", "thinking", "speaking", "sleeping"
 RING_SECONDS = 60
 WAKE_COOLDOWN = 1.0          # ignore further detections this long after one
-BARGE_IN_EXTRA = 0.2         # while speaking, require a more certain wake word (our own voice is in the mic)
+
+
+@dataclass
+class Timing:
+    """One request, in perf_counter seconds."""
+    woke: float
+    heard: float | None = None          # you stopped talking
+    stt: float = 0.0                    # seconds spent transcribing
+    understood: float | None = None     # an answer (or its first sentence) was ready
+    first_speech: float | None = None   # Omi started speaking
+    done: float | None = None
+    one_breath: bool = False
+    follow_up: bool = False
+
+    def summary(self) -> dict:
+        def gap(a, b):
+            return round(b - a, 2) if a is not None and b is not None else None
+        return {"listening": gap(self.woke, self.heard), "stt": round(self.stt, 2),
+                "understand": gap((self.heard or self.woke) + self.stt, self.understood),
+                "first_word": gap(self.heard, self.first_speech),   # the delay you feel: you stop -> Omi starts
+                "total": gap(self.woke, self.done), "one_breath": self.one_breath, "follow_up": self.follow_up}
 
 
 class Engine:
@@ -40,6 +66,7 @@ class Engine:
         self._turn = 0                     # bumped on every barge-in; stale workers check it and stop
         self._buffer: list[np.ndarray] = []
         self._endpointer: Endpointer | None = None
+        self._timing = Timing(woke=time.perf_counter())
         self._follow_up = False
         self._last_wake = 0.0
         self._ringing_until = 0.0
@@ -91,9 +118,11 @@ class Engine:
             if result == "done":
                 audio = np.concatenate(self._buffer)
                 self._buffer = []
+                self._timing.heard = time.perf_counter()
                 self._set(THINKING)
                 turn = self._turn
-                threading.Thread(target=self._respond, args=(audio, turn), name="respond", daemon=True).start()
+                threading.Thread(target=self._respond, args=(audio, turn, self._timing), name="respond",
+                                 daemon=True).start()
             elif result == "timeout":
                 self._buffer = []
                 if not self._follow_up:
@@ -102,19 +131,28 @@ class Engine:
                 self._set(IDLE)
             return
 
-        score = self.wake.score(frame)
-        threshold = self.settings.wake_threshold + (BARGE_IN_EXTRA if state == SPEAKING else 0)
+        hit = self.wake.detect(frame, speaking=state == SPEAKING)
         now = time.monotonic()
-        if score >= threshold and now - self._last_wake >= self.wake_cooldown:
+        if hit is not None and now - self._last_wake >= self.wake_cooldown:
             self._last_wake = now
-            log.info("wake word (%.2f) in state %s", score, state)
+            log.info("wake word (%.2f) in state %s%s", hit.score, state,
+                     f", with the request {hit.command!r}" if hit.command else "")
             self.wake.reset()
             self.interrupt()
-            self.start_listening()
+            if hit.command:                         # "Omi, what time is it?": already heard, answer straight away
+                now_pc = time.perf_counter()
+                timing = Timing(woke=now_pc, heard=now_pc, one_breath=True)
+                self.sounds.play("wake")
+                self._set(THINKING)
+                threading.Thread(target=self._respond_text, args=(hit.command, self._turn, timing),
+                                 name="respond", daemon=True).start()
+            else:
+                self.start_listening()
 
     def start_listening(self, follow_up: bool = False, timeout: float | None = None) -> None:
         if not follow_up:
             self.sounds.play("wake")
+        self._timing = Timing(woke=time.perf_counter(), follow_up=follow_up)
         self.vad.reset()
         self._buffer = []
         self._follow_up = follow_up
@@ -123,11 +161,13 @@ class Engine:
 
     # ── worker ───────────────────────────────────────────────────────────────
 
-    def _respond(self, audio: np.ndarray, turn: int) -> None:
+    def _respond(self, audio: np.ndarray, turn: int, timing: Timing | None = None) -> None:
+        timing = timing or Timing(woke=time.perf_counter(), heard=time.perf_counter())
         try:
             t0 = time.perf_counter()
             text = self.stt.transcribe(audio)
-            log.info("transcribed in %.2fs: %r", time.perf_counter() - t0, text)
+            timing.stt = time.perf_counter() - t0
+            log.info("transcribed in %.2fs: %r", timing.stt, text)
             if turn != self._turn:
                 return
             if not text:
@@ -135,15 +175,40 @@ class Engine:
                     self.sounds.play("close")
                 self._set(IDLE)
                 return
-            self.on_text(f"“{text}”", 4)
-            reply = self.dialog.handle(text)
-            self._deliver(reply, turn)
+            self._respond_text(text, turn, timing)
         except Exception:
             log.exception("failed to respond")
             self.sounds.play("error")
             self._set(IDLE)
 
-    def _deliver(self, reply: Reply, turn: int) -> None:
+    def _respond_text(self, text: str, turn: int, timing: Timing) -> None:
+        try:
+            self.on_text(f"“{text}”", 4)
+            reply = self.dialog.handle(text)
+            if reply.sentences is None:
+                timing.understood = time.perf_counter()
+            self._deliver(reply, turn, timing, text)
+        except Exception:
+            log.exception("failed to respond")
+            self.sounds.play("error")
+            self._set(IDLE)
+
+    def _log_timing(self, timing: Timing, text: str, kind: str) -> None:
+        timing.done = timing.done or time.perf_counter()
+        s = timing.summary()
+        log.info("timing [%s]%s listening %ss | stt %ss | understand %ss | first word %ss after you stopped | total %ss",
+                 kind, " one-breath" if s["one_breath"] else "", s["listening"], s["stt"], s["understand"],
+                 s["first_word"], s["total"])
+        try:
+            path = self.settings.logs_dir / "timings.jsonl"
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "kind": kind,
+                                    "text": text[:120], **s}) + "\n")
+        except OSError:
+            log.warning("could not write timings.jsonl")
+
+    def _deliver(self, reply: Reply, turn: int, timing: Timing | None = None, text: str = "") -> None:
+        timing = timing or Timing(woke=time.perf_counter())
         if reply.action == "stop":
             self.interrupt()
             self._set(IDLE)
@@ -154,6 +219,7 @@ class Engine:
                 if turn != self._turn:
                     return
                 if not spoken:
+                    timing.understood = timing.first_speech = time.perf_counter()
                     self._set(SPEAKING)
                 spoken.append(sentence)
                 self.on_text(" ".join(spoken), 12)
@@ -161,6 +227,7 @@ class Engine:
         elif reply.text:
             if turn != self._turn:
                 return
+            timing.first_speech = time.perf_counter()
             self._set(SPEAKING)
             self.on_text(reply.text, max(6, len(reply.text) / 12))
             self.speaker.say(reply.text)
@@ -168,6 +235,7 @@ class Engine:
             time.sleep(0.05)
         if turn != self._turn:
             return
+        self._log_timing(timing, text, reply.kind if (reply.text or spoken) else "silent")
         if reply.action == "sleep":
             self.pause()
             return
@@ -212,7 +280,7 @@ class Engine:
         self.dialog.skills.state["last_rang"] = (item, time.time())   # for "snooze"
         what = f"Your {item.label} timer is done." if item.kind == "timer" and item.label else \
             "Your timer is done." if item.kind == "timer" else "It's " + datetime.now().strftime("%I:%M %p").lstrip("0") + "."
-        self.on_text(what + " Say Hey Jarvis, stop or snooze.", RING_SECONDS)
+        self.on_text(what + " Say Hey Omi, stop or snooze.", RING_SECONDS)
         self._ringing_until = time.monotonic() + RING_SECONDS
         self.sounds.play("alarm", loop=True)
 

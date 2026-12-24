@@ -99,6 +99,10 @@ class FakeLLM:
     def rewrite(self, text):
         return self.rewrites.get(text, ("question", ""))
 
+    def structured(self, system, prompt, schema, model=None, num_predict=300, timeout=60):
+        self.structured_calls = getattr(self, "structured_calls", []) + [prompt]
+        return self.learned.pop(0) if getattr(self, "learned", None) else {"facts": []}
+
     def generate(self, system, prompt, num_predict=800, model=None, timeout=180, temperature=0.3):
         self.generated = (system, prompt)
         if "programmer" in system:
@@ -128,7 +132,9 @@ def env(tmp_path):
     fired = []
     sched = Scheduler(settings.data_dir / "schedule.json", on_due=fired.append, clock=lambda: clock.dt.timestamp())
     pc, net, llm = FakePC(docs=tmp_path / "Documents"), FakeNet(), FakeLLM()
-    skills = Skills(settings=settings, scheduler=sched, pc=pc, net=net, now=clock, llm=llm)
+    from proton.memory.store import MemoryStore
+    memory = MemoryStore(settings.data_dir / "memory.db", embedder=None, now=clock)
+    skills = Skills(settings=settings, scheduler=sched, pc=pc, net=net, now=clock, llm=llm, memory=memory)
     dialog = Dialog(skills, llm)
     return SimpleNamespace(settings=settings, clock=clock, sched=sched, fired=fired, pc=pc, net=net, llm=llm,
                            skills=skills, dialog=dialog, say=lambda t: text_of(dialog.handle(t)))

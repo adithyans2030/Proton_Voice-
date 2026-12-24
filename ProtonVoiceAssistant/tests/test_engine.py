@@ -1,5 +1,5 @@
 """Engine state machine with fake audio parts. A frame's first sample says what it 'contains':
-1 = the wake word, 2 = speech, 0 = silence."""
+1 = the wake word, 2 = speech, 0 = silence, 3 = wake word + a request in one breath."""
 import threading
 import time
 
@@ -9,8 +9,9 @@ import pytest
 from proton.audio import Endpointer
 from proton.engine import IDLE, LISTENING, SPEAKING, Engine
 from proton.scheduler import Item
+from proton.wake import WakeHit
 
-WAKE, SPEECH, QUIET = 1, 2, 0
+WAKE, SPEECH, QUIET, ONE_BREATH = 1, 2, 0, 3
 
 
 def frames(*spec):
@@ -21,7 +22,12 @@ def frames(*spec):
 
 
 class FakeWake:
-    def score(self, f): return 0.95 if f[0] == WAKE else 0.0
+    def detect(self, f, speaking=False):
+        if f[0] == WAKE:
+            return WakeHit(0.95)
+        if f[0] == ONE_BREATH:                       # "Omi, what time is it?" said in one go
+            return WakeHit(1.0, "what time is it")
+        return None
     def reset(self): pass
 
 
@@ -117,7 +123,7 @@ def test_barge_in_stops_speech(make):
     eng.run(frames((WAKE, 1), (SPEECH, 8), (QUIET, 12)))
     assert wait_for(lambda: eng.state == SPEAKING)
     stops = eng.speaker.stops
-    eng.run(frames((WAKE, 1)))                           # "Hey Jarvis" while it is talking
+    eng.run(frames((WAKE, 1)))                           # "Hey Omi" while it is talking
     assert eng.state == LISTENING and eng.speaker.stops > stops
 
 
@@ -146,3 +152,20 @@ def test_sleep_mutes_until_resume(make):
     eng.resume()
     eng.run(frames((WAKE, 1)))
     assert eng.state == LISTENING
+
+
+def test_one_breath_request_skips_listening(make, env):
+    eng = make([])                                   # the transcriber must not even be needed
+    eng.run(frames((ONE_BREATH, 1)))
+    assert wait_for(lambda: eng.speaker.said == ["It's 2:00 PM."])
+    assert LISTENING not in eng.states
+
+
+def test_timings_are_logged(make, env):
+    import json
+    eng = make(["What time is it"])
+    eng.run(frames((WAKE, 1), (SPEECH, 8), (QUIET, 12)))
+    assert wait_for(lambda: (env.settings.logs_dir / "timings.jsonl").exists())
+    row = json.loads((env.settings.logs_dir / "timings.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert row["kind"] == "skill" and row["text"] == "What time is it"
+    assert row["listening"] is not None and row["first_word"] is not None and row["total"] >= row["first_word"]

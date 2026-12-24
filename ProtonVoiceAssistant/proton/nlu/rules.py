@@ -127,6 +127,31 @@ def _routine_add(m, t):
     return Intent("routine.add", {"text": t})
 
 
+@rule(r"^what (?:did|have) you (?:just |recently )?(?:learn|learned|learnt|pick up|picked up)\b",
+      r"^what(?:'s| is) new in your memory$")
+def _memory_recent(m, t):
+    return Intent("memory.recent")
+
+
+@rule(r"^(?:stop remembering|don'?t remember (?:this|that|anything)(?: for now)?|pause (?:your )?memory|"
+      r"incognito(?: mode)?(?: on)?|stop learning)$")
+def _memory_pause(m, t):
+    return Intent("memory.pause")
+
+
+@rule(r"^(?:start remembering(?: again)?|resume (?:your )?memory|you can remember (?:again|now|things again)|"
+      r"incognito(?: mode)? off|start learning(?: again)?)$")
+def _memory_resume(m, t):
+    return Intent("memory.resume")
+
+
+@rule(r"^what (?:did|have) (?:i|we) (?:ask|asked|tell|told|say|said|talk|talked|discuss|discussed)\b",
+      r"\bwhat did we talk about\b", r"^do you remember (?:when|what|the)\b", r"\bdid i (?:ask|tell) you\b",
+      r"\bwhat (?:was|were) (?:the|that|those) .+? (?:you|that you) (?:suggested|recommended|told me about|mentioned)\b")
+def _memory_recall(m, t):
+    return Intent("memory.recall", {"query": t})
+
+
 @rule(r"\bwhat do you (?:know|remember) about me\b", r"^what have you remembered$",
       r"\bwhat(?:'s| is) in your memory\b", r"^what do you remember$")
 def _memory_list(m, t):
