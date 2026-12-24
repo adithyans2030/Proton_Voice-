@@ -118,8 +118,9 @@ class AppIndex:
         if words:
             best = min(words, key=len)
             return best, apps[best]
-        close = difflib.get_close_matches(name, list(apps), n=1, cutoff=0.75)
-        if close:
+        # A misheard name ("spotfy") may match, but never a different, shorter app: "photoshop" is not "photos".
+        close = difflib.get_close_matches(name, list(apps), n=1, cutoff=0.85)
+        if close and abs(len(close[0]) - len(name)) <= 2:
             return close[0], apps[close[0]]
         return None
 

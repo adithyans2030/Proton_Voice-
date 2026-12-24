@@ -14,7 +14,10 @@ DEFAULT_CONFIG = """\
 # Omi settings. Restart Omi after editing.
 
 [assistant]
-user_name = "Adi"            # how Proton addresses you; leave empty for no name
+user_name = "Adi"            # your name (used in documents, and by chat if address is empty)
+persona = "butler"           # "butler": composed, courteous, dry wit; "plain": just the facts
+address = ""                 # how Omi addresses you now and then, e.g. "sir", "ma'am", your name; empty = no title
+greet_on_start = true        # say a short greeting when Omi starts
 voice = "piper:en_US-lessac-medium"   # natural offline voice; or a Windows voice: David, Zira or Hazel
 speech_rate = 1              # -10 (slow) .. 10 (fast)
 follow_up_seconds = 0        # >0: after answering, keep listening this long without the wake word
@@ -65,6 +68,9 @@ smtp_port = 587
 class Settings:
     home: Path
     user_name: str = "Adi"
+    persona: str = "butler"
+    address: str = ""
+    greet_on_start: bool = True
     voice: str = "piper:en_US-lessac-medium"
     speech_rate: int = 1
     follow_up_seconds: float = 0.0
@@ -124,6 +130,9 @@ def load_settings(home: Path | None = None) -> Settings:
 
     a = raw.get("assistant", {})
     settings.user_name = str(a.get("user_name", settings.user_name))
+    settings.persona = str(a.get("persona", settings.persona)).strip().lower() or "butler"
+    settings.address = str(a.get("address", settings.address)).strip()
+    settings.greet_on_start = bool(a.get("greet_on_start", settings.greet_on_start))
     settings.voice = str(a.get("voice", settings.voice))
     settings.speech_rate = int(a.get("speech_rate", settings.speech_rate))
     settings.follow_up_seconds = float(a.get("follow_up_seconds", settings.follow_up_seconds))

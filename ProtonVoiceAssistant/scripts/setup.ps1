@@ -24,6 +24,15 @@ if (-not (Test-Path (Join-Path $models "whisper-base.en\model.bin"))) {
     & $py -I -c "import sys; from faster_whisper import download_model; download_model('base.en', output_dir=sys.argv[1])" (Join-Path $models "whisper-base.en")
 }
 
+if (-not (Test-Path (Join-Path $models "whisper-tiny.en\model.bin"))) {
+    Write-Host "Downloading the 'Omi' wake-word model (Whisper tiny.en, about 75 MB)"
+    & $py -I -c "import sys; from faster_whisper import download_model; download_model('tiny.en', output_dir=sys.argv[1])" (Join-Path $models "whisper-tiny.en")
+}
+
+Write-Host "Downloading the Piper voice (en_US-lessac-medium, about 60 MB)"
+New-Item -ItemType Directory -Force (Join-Path $models "piper") | Out-Null
+& $py -m piper.download_voices en_US-lessac-medium --download-dir (Join-Path $models "piper")
+
 Write-Host "Downloading the memory search model (bge-small, about 65 MB)"
 & $py -I -c "import sys; from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir=sys.argv[1])" $models
 

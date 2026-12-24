@@ -129,6 +129,9 @@ class Agent:
         name = f" The user's name is {s.settings.user_name}." if s.settings.user_name else ""
         contacts = f" Saved email contacts: {', '.join(s.settings.contacts)}." if s.settings.contacts else ""
         system = SYSTEM.format(facts=facts_text, today=s.now().strftime("%A %d %B %Y, %I:%M %p"), name=name + contacts)
+        if s.settings.persona == "butler":
+            from proton.persona import chat_persona
+            system += "\n" + chat_persona(s.settings.address, s.settings.user_name)
         run = Run(self, [{"role": "system", "content": system}, {"role": "user", "content": goal}])
         log.info("agent task: %r", goal)
         return Reply(sentences=run.steps(), kind="agent")

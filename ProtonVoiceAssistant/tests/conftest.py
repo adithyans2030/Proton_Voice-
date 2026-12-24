@@ -111,8 +111,8 @@ class FakeLLM:
             return "Priya wants the report by Friday. Reply to confirm."
         return "Dear Manager,\n\nI request leave tomorrow.\n\nRegards"
 
-    def chat_stream(self, history, user_name="", now=None, facts=None):
-        self.facts = facts
+    def chat_stream(self, history, user_name="", now=None, facts=None, persona=""):
+        self.facts, self.persona = facts, persona
         self.chats.append(list(history))
         yield from self.answer.split(". ")
 
@@ -128,6 +128,7 @@ class Clock:
 @pytest.fixture
 def env(tmp_path):
     settings = load_settings(tmp_path)
+    settings.persona = "plain"      # exact wording in tests; the butler manner has its own tests
     clock = Clock(NOW)
     fired = []
     sched = Scheduler(settings.data_dir / "schedule.json", on_due=fired.append, clock=lambda: clock.dt.timestamp())

@@ -61,14 +61,15 @@ REWRITE_SCHEMA = {
 }
 
 
-def chat_system_prompt(user_name: str, now: datetime, facts: list[str] | None = None) -> str:
+def chat_system_prompt(user_name: str, now: datetime, facts: list[str] | None = None, persona: str = "") -> str:
     who = f"You are talking to {user_name}. " if user_name else ""
     if facts:
         who += ("What you remember about the user and your past conversations (use it only when it is relevant, "
                 "and never mention this list): " + "; ".join(facts[:14]) + ". ")
+    manner = (persona + " ") if persona else "Calm, precise, a touch of dry wit, never rude. "
     return (
-        "You are Omi, a voice assistant running entirely on the user's own PC. " + who +
-        "Calm, precise, a touch of dry wit, never rude. Your words are spoken aloud, so: answer in one to three "
+        "You are Omi, a voice assistant running entirely on the user's own PC. " + who + manner +
+        "Your words are spoken aloud, so: answer in one to three "
         "short sentences, plain spoken English, no markdown, no lists, no emojis, no asterisks. "
         "If you are not sure of a fact, say so briefly instead of guessing. You cannot browse the internet in "
         "this mode; for current events suggest saying 'search for' followed by the topic. "
@@ -250,9 +251,10 @@ class LLM:
         return r.json()["message"]["content"].strip()
 
     def chat_stream(self, history: list[dict], user_name: str = "", now: datetime | None = None,
-                    facts: list[str] | None = None) -> Iterator[str]:
+                    facts: list[str] | None = None, persona: str = "") -> Iterator[str]:
         """Yield the answer one sentence at a time."""
-        messages = [{"role": "system", "content": chat_system_prompt(user_name, now or datetime.now(), facts)}] + history
+        system = chat_system_prompt(user_name, now or datetime.now(), facts, persona)
+        messages = [{"role": "system", "content": system}] + history
         with self._post("/api/chat", stream=True, timeout=self.timeout, json={
                 "model": self.model, "stream": True, "keep_alive": "30m", "messages": messages,
                 "options": {"temperature": 0.4, "num_predict": 220}}) as r:

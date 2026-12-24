@@ -166,8 +166,12 @@ class VoiceApp:
             self.ready.set()
             self._state("idle")
             self._text("Say 'Hey Omi'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)
-            log.info("Proton %s ready in %.1fs; mic=%s; voice=%s; llm=%s", __version__, time.perf_counter() - t0,
+            log.info("Omi %s ready in %.1fs; mic=%s; voice=%s; llm=%s", __version__, time.perf_counter() - t0,
                      self.mic.device_name, speaker.voice_name, "ok" if llm_ok else "starting")
+            if s.persona == "butler" and s.greet_on_start:
+                from datetime import datetime
+                from proton.persona import startup_greeting
+                self.engine.say(startup_greeting(datetime.now(), s.address), seconds=6)
             if missed:
                 self.engine.on_missed(missed)
             self.engine.run(self.mic.frames())

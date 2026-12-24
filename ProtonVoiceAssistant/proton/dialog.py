@@ -16,6 +16,7 @@ import time
 from proton.agent.loop import looks_multi_step
 from proton.llm import OllamaBroken, RewriteFailed
 from proton.nlu import rules
+from proton.persona import chat_persona, style
 from proton.nlu.parse import normalize
 from proton.reply import Pending, Reply, confirm
 from proton.skills.base import Skills
@@ -47,6 +48,7 @@ class Dialog:
         self.skills, self.llm, self.clock, self.agent = skills, llm, clock, agent
         self.pending: Pending | None = None
         self.pending_at = 0.0
+        self._last_intent: str | None = None
         self.history: list[dict] = []
         self.last_text = ""
         self.last_chat_at = -1e9
@@ -59,7 +61,13 @@ class Dialog:
             return Reply("")
         if self.pending is not None and self.clock() - self.pending_at > PENDING_SECONDS:
             self.pending = None      # an old unanswered question must not swallow a new command
+        self._last_intent = None
         reply = self._understand(raw, text)
+        settings = self.skills.settings
+        if settings.persona == "butler" and reply.sentences is None and reply.text:
+            reply.text = style(reply.text, self._last_intent, settings.address)
+            if reply.pending is not None:
+                reply.pending.prompt = reply.text
         if reply.pending is not None:
             self.pending = reply.pending
             self.pending_at = self.clock()
@@ -117,6 +125,7 @@ class Dialog:
         self.pending = None
 
     def _run(self, intent, raw: str) -> Reply:
+        self._last_intent = intent.name
         intent.slots.setdefault("_raw", raw)   # some skills need your exact words (typing, dictation)
         return self.skills.run(intent)
 
@@ -192,11 +201,14 @@ class Dialog:
         user_name = self.skills.settings.user_name
         history = list(self.history)
         memories = self._memories_for(raw)
+        s = self.skills.settings
+        persona = chat_persona(s.address, s.user_name) if s.persona == "butler" else ""
 
         def sentences():
             spoken = []
             try:
-                for s in self.llm.chat_stream(history, user_name=user_name, now=self.skills.now(), facts=memories):
+                for s in self.llm.chat_stream(history, user_name=user_name, now=self.skills.now(), facts=memories,
+                                              persona=persona):
                     spoken.append(s)
                     yield s
             except Exception as exc:

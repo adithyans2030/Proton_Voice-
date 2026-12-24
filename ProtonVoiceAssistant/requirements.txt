@@ -18,6 +18,9 @@ pillow==13.0.0               # screenshots
 psutil==7.2.2                # battery, CPU, memory
 pywin32==312
 
+# Natural offline voice (Piper; GPL-3 since 1.3: fine for personal use, matters if you redistribute)
+piper-tts==1.9.2
+
 # Memory: recall by meaning (bge-small, offline on the CPU)
 fastembed==0.9.1
 

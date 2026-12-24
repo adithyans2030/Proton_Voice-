@@ -1,6 +1,6 @@
-# Proton — a local, Alexa-style voice assistant for Windows
+# Omi — a local, Alexa-style voice assistant for Windows
 
-Say **"Hey Jarvis"**, then ask. Proton runs on your own PC: the wake word, speech recognition,
+Say **"Hey Omi"**, then ask (or in one breath: *"Omi, what time is it?"*). Omi runs on your own PC: the wake word, speech recognition,
 understanding, the AI and the voice all work offline. The internet is used only when you ask for
 something that needs it (weather, web search, Wikipedia, YouTube, email, smart-home webhooks).
 
@@ -9,17 +9,28 @@ something that needs it (weather, web search, Wikipedia, YouTube, email, smart-h
 ```
  microphone ──▶ wake word ──▶ record until you stop ──▶ speech-to-text ──▶ understand ──▶ skill ──▶ speak
  (always on)   openWakeWord    Silero voice detector     faster-whisper      rules, then     timers,    Windows
-               "hey jarvis"    (0.8 s of silence ends)   base.en, offline    local LLM       PC, web…   voices
+               "hey omi"      (0.8 s of silence ends)   base.en, offline    local LLM       PC, web…   voices
 ```
 
 | Stage | What Proton uses | Notes |
 |---|---|---|
-| Wake word | openWakeWord `hey_jarvis` (on-device) | Nothing leaves the PC until the wake word is heard, and even then only locally. |
+| Wake word | "Omi": the speech detector finds each spoken snippet and Whisper `tiny.en` (offline, ~0.7 s) checks it | "Hey/OK/Hi Omi …" always wakes; a bare "Omi …" only when a real request follows ("oh my, look at that" sounds identical). Uses some CPU while people talk nearby. `phrase = "hey_jarvis"` switches back to openWakeWord. |
 | End of speech | Silero VAD | Listens up to 5 s for you to start; stops 0.8 s after you finish (15 s max). |
 | Speech-to-text | faster-whisper `base.en`, CPU, int8 | About 1.1 s for a short command on this PC. |
 | Understanding | 1) fixed phrase rules (instant, exact numbers) 2) local LLM (Ollama `gemma2:2b`) | The LLM only *rewrites* odd requests into a standard command; it never runs anything itself. |
 | Dialog | follow-up questions ("For how long?"), yes/no confirmations, "repeat that", chat memory | Risky actions (shutdown, restart, sleep, sending email, clearing lists) always ask first. |
-| Speech | Windows voices (SAPI: David, Zira, Hazel) | Say "Hey Jarvis" while it talks to interrupt (barge-in). |
+| Speech | Piper neural voice `en_US-lessac-medium` (offline; ~0.25 s to make 3.7 s of speech), Windows voices as fallback | Say "Hey Omi" while it talks to interrupt (barge-in). |
+
+## Personality
+
+Omi speaks like a composed, courteous British butler with a dry, understated wit (in the spirit of the AI
+assistants from sci-fi films), in a British male voice (Piper `en_GB-alan-medium`). Fixed replies get the
+same manner, varied so it never sounds like a template ("Very good, sir. Timer set for 10 minutes.",
+"Are you certain you wish to shut down the computer, sir?"), and it greets you when it starts.
+
+In `config.toml` under `[assistant]`: `persona = "plain"` turns the manner off; `address` is how it addresses
+you now and then (`"sir"`, `"ma'am"`, your name, or `""` for no title); `greet_on_start = false` skips the
+greeting; `voice = "piper:en_US-lessac-medium"` switches to the American voice.
 
 ## Setup
 
@@ -28,7 +39,7 @@ In PowerShell, from the `ProtonVoiceAssistant` folder:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1             # venv + models in %LOCALAPPDATA%\Proton
 $py = "$env:LOCALAPPDATA\Proton\venv\Scripts\python.exe"
-& $py -m proton mic-test              # check it hears "Hey Jarvis"
+& $py -m proton mic-test              # check it hears "Hey Omi"
 ..\start_proton.bat                   # start with the desktop robot
 & $py -m proton autostart install     # start at every login
 ```
@@ -43,7 +54,7 @@ crash or an Ollama update), so you never need to start it by hand.
 
 Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 
-## Things to say (after "Hey Jarvis")
+## Things to say (after "Hey Omi")
 
 | | Examples |
 |---|---|
@@ -133,7 +144,7 @@ Measured with `scripts\eval_agent.py` (10 real tasks, qwen2.5:3b on a GTX 1650):
 median 12 s per task. It's good at 2–3 step tasks; check results of longer ones.
 | Control | stop · never mind · say that again · what can you do · stop listening (mic off until Resume) |
 
-When an alarm or timer rings, say **"Hey Jarvis"** (or "Hey Jarvis, stop"). Timers, alarms and
+When an alarm or timer rings, say **"Hey Omi"** (or "Hey Omi, stop"). Timers, alarms and
 reminders survive restarts; anything that came due while the PC was off is announced at start-up.
 
 ## Settings
@@ -169,8 +180,10 @@ email account and contacts, smart-home device URLs, extra app names.
 ## Development
 
 ```powershell
-& $py -m pytest                     # 335 tests, no microphone or network needed
+& $py -m pytest                     # 355 tests, no microphone or network needed
 & $py scripts\eval_agent.py         # agent reliability on 10 real tasks (needs Ollama; changes nothing)
+& $py scripts\timing_report.py      # how fast Omi answers: medians per stage, slowest requests
+& $py scripts	iming_report.py      # how fast Omi answers: medians per stage, slowest requests
 & $py scripts\eval_llm.py           # LLM fallback check (needs Ollama)
 ```
 
@@ -180,8 +193,10 @@ touches Windows). The robot is `ui/overlay.py`.
 
 ## Known limits
 
-- The wake word is "Hey Jarvis" (a ready-made model). Another name needs a custom openWakeWord model.
-- The Windows voices sound robotic next to Alexa; a neural offline voice (e.g. Kokoro) is a possible upgrade.
+- "Omi" is recognised by transcribing speech snippets, so it uses some CPU whenever people talk nearby, and
+  a pause right after "Hey Omi," makes it a two-step request (still works). A trained openWakeWord model for
+  "Hey Omi" would be lighter, but needs a GPU notebook and a 17 GB dataset to train.
+- Piper's current releases are GPL-3: fine for personal use; check before redistributing Omi.
 - `gemma2:2b` is small: on unusual phrasing it is right about 4 times in 5 and takes about 3 s;
   common phrasings skip it entirely. A 3B model would be better but needs Ollama downloads to work.
 - On an 8 GB PC, start-up takes 10–30 s depending on free memory.
