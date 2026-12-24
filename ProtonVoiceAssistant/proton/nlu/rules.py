@@ -127,6 +127,29 @@ def _routine_add(m, t):
     return Intent("routine.add", {"text": t})
 
 
+@rule(r"^(?:when|whenever|if) i say (?P<phrase>.+?) (?:i mean|it means|that means|you should|i want you to|please)\s+(?P<cmd>.+)$")
+def _shortcut_teach(m, t):
+    return Intent("shortcut.teach", {"phrase": m.group("phrase").strip(), "command": m.group("cmd").strip()})
+
+
+@rule(r"^(?:no|nope|not that|wrong|that's wrong|thats wrong|that's not what i meant|thats not what i meant)"
+      r"(?: (?:i (?:meant|said|wanted|asked for)|i want))\s+(?P<cmd>.+)$",
+      r"^i (?:meant|said)\s+(?P<cmd>.+)$")
+def _shortcut_correct(m, t):
+    return Intent("shortcut.correct", {"command": m.group("cmd").strip()})
+
+
+@rule(r"^what (?:shortcuts|phrases) (?:do you know|have you (?:learned|learnt))\b", r"^(?:list|show)(?: me)? (?:my |your |the )?shortcuts$",
+      r"^what have you learned to do$")
+def _shortcut_list(m, t):
+    return Intent("shortcut.list")
+
+
+@rule(r"^forget (?:the |that )?shortcut(?: for)?(?: (?P<phrase>.+))?$")
+def _shortcut_forget(m, t):
+    return Intent("shortcut.forget", {"phrase": (m.group("phrase") or "").strip()})
+
+
 @rule(r"^what (?:did|have) you (?:just |recently )?(?:learn|learned|learnt|pick up|picked up)\b",
       r"^what(?:'s| is) new in your memory$")
 def _memory_recent(m, t):

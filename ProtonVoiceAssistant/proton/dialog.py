@@ -12,16 +12,29 @@ from __future__ import annotations
 import logging
 import re
 import time
+from datetime import datetime
 
 from proton.agent.loop import looks_multi_step
 from proton.llm import OllamaBroken, RewriteFailed
-from proton.nlu import rules
+from proton.nlu import followup, rules
+from proton.nlu.followup import FOLLOW_UP_SECONDS
+from proton.nlu.rules import Intent
 from proton.persona import chat_persona, style
 from proton.nlu.parse import normalize
 from proton.reply import Pending, Reply, confirm
 from proton.skills.base import Skills
 
 log = logging.getLogger("proton.dialog")
+# Conversation-control intents: never remembered as "the last command", never targets of shortcuts.
+CONTROL = {"yes", "no", "stop", "cancel", "repeat", "thanks", "greet", "help", "shortcut.teach", "shortcut.correct",
+           "shortcut.list", "shortcut.forget", "memory.recent", "memory.list"}
+
+
+def _your(command: str) -> str:
+    """"lock my computer" -> "lock your computer", for reading a command back."""
+    return " ".join({"my": "your", "me": "you", "i": "you", "mine": "yours"}.get(w, w) for w in command.split())
+
+
 CHAT_MEMORY_TURNS = 6
 PENDING_SECONDS = 30         # a question Proton asked expires after this long
 CHAT_CONTEXT_SECONDS = 120   # a follow-up within this long after a chat answer continues the chat
@@ -49,6 +62,10 @@ class Dialog:
         self.pending: Pending | None = None
         self.pending_at = 0.0
         self._last_intent: str | None = None
+        self._last_cmd: Intent | None = None     # the previous command, for follow-ups
+        self._last_cmd_at = -1e9
+        self._last_created: list = []            # scheduler items that command created (for undo / make it ...)
+        self._prev_text = ""                     # the previous thing you said (for "no, I meant ...")
         self.history: list[dict] = []
         self.last_text = ""
         self.last_chat_at = -1e9
@@ -78,6 +95,8 @@ class Dialog:
             reply.sentences = self._remembered(raw, reply.sentences, reply.kind)
         else:
             self._remember_turn(raw, reply.text, reply.kind)
+        if self._last_intent not in CONTROL and not followup.looks_like_follow_up(text):
+            self._prev_text = text                # what "no, I meant ..." will refer to
         return reply
 
     # ── memory ────────────────────────────────────────────────────────────────
@@ -127,7 +146,121 @@ class Dialog:
     def _run(self, intent, raw: str) -> Reply:
         self._last_intent = intent.name
         intent.slots.setdefault("_raw", raw)   # some skills need your exact words (typing, dictation)
-        return self.skills.run(intent)
+        before = {i.id for i in self.skills.scheduler.list()}
+        reply = self.skills.run(intent)
+        if intent.name not in CONTROL:            # remembered for "and tomorrow?", "make it 15", "undo that"
+            self._last_cmd = Intent(intent.name, {k: v for k, v in intent.slots.items() if k != "_raw"})
+            self._last_cmd_at = self.clock()
+            self._last_created = [i for i in self.skills.scheduler.list() if i.id not in before]
+        return reply
+
+    # ── shortcuts and corrections ─────────────────────────────────────────────
+
+    def _shortcut_for(self, text: str):
+        mem = self.skills.memory
+        command = mem.shortcut(text) if mem is not None else None
+        if not command:
+            return None
+        intent = rules.parse(command)
+        if intent is None or intent.name in CONTROL:
+            return None
+        log.info("shortcut %r -> %r", text, command)
+        return intent
+
+    def _learn_shortcut(self, text: str, command: str) -> None:
+        mem = self.skills.memory
+        if mem is not None:
+            mem.add_shortcut(text, normalize(command), "learned")
+
+    def _teach(self, intent) -> Reply:
+        """"When I say lights out, I mean lock the computer"."""
+        phrase, command = normalize(intent.slots["phrase"]), normalize(intent.slots["command"])
+        said = rules.parse(phrase)
+        if not phrase or (said is not None and said.name in CONTROL):
+            return Reply("I'd better not change what that phrase means.")
+        target = rules.parse(command)
+        if target is None or target.name in CONTROL:
+            return Reply(f"I'm not sure what “{command}” should do, so I haven't saved that.")
+        if self.skills.memory is None:
+            return Reply("My memory isn't available, so I can't learn that.")
+        self.skills.memory.add_shortcut(phrase, command, "taught")
+        return Reply(f"Understood. When you say “{phrase}”, I'll {_your(command)}.")
+
+    def _correct(self, intent) -> Reply:
+        """"No, I meant mute": do it, and remember that the previous phrase meant this."""
+        command = normalize(intent.slots["command"])
+        target = self._shortcut_for(command) or rules.parse(command)
+        if target is None or target.name in CONTROL:
+            return self._understand(intent.slots["command"], command)   # not a command: just handle it
+        prev = self._prev_text
+        reply = self._run(target, command)
+        learned = False
+        if prev and prev != command and self.skills.memory is not None:
+            self.skills.memory.add_shortcut(prev, command, "corrected")
+            learned = True
+        if reply.pending is None and reply.sentences is None:
+            reply.text = "My mistake. " + (reply.text + " " if reply.text else "") + \
+                ("I'll remember that." if learned else "")
+            reply.text = reply.text.strip()
+        return reply
+
+    # ── follow-ups ────────────────────────────────────────────────────────────
+
+    def _follow_up(self, kind: str, value, raw: str) -> Reply:
+        last = self._last_cmd
+        if kind == "redo":
+            return self._run(Intent(last.name, dict(last.slots)), raw)
+        if kind == "intent":
+            return self._run(value, raw)
+        if kind == "undo":
+            return self._undo(last)
+        # modify: replace what the previous command created
+        self.skills.scheduler.remove([i.id for i in self._last_created])
+        when = value.get("when")
+        if last.name == "timer.set":
+            new = Intent("timer.set", {"seconds": value["seconds"], "label": last.slots.get("label")})
+        elif last.name == "alarm.set":
+            new = Intent("alarm.set", {"text": f"on {when:%A} at {when:%H:%M}".lower()})
+        else:
+            slots = {"text": last.slots.get("text")}
+            slots.update({"in_seconds": value["in_seconds"]} if "in_seconds" in value else
+                         {"in_seconds": None, "when_text": f"on {when:%A} at {when:%H:%M}".lower()})
+            new = Intent("reminder.set", slots)
+        return self._run(new, raw)
+
+    def _undo(self, last) -> Reply:
+        s = self.skills
+        if self._last_created and last.name in ("timer.set", "alarm.set", "reminder.set"):
+            s.scheduler.remove([i.id for i in self._last_created])
+            what = {"timer": "timer", "alarm": "alarm", "reminder": "reminder"}.get(self._last_created[0].kind, "that")
+            self._last_created, self._last_cmd = [], None
+            return Reply(f"Undone. The {what} is cancelled.")
+        if last.name == "todo.add" and last.slots.get("item"):
+            item = last.slots["item"].lower()
+            s.store("todo", {"items": []}).update(
+                lambda d: d.__setitem__("items", [i for i in d["items"] if i["text"].lower() != item]))
+            self._last_cmd = None
+            return Reply(f"Undone. I've taken {item} off your list.")
+        if last.name == "note.add":
+            store = s.store("notes", {"notes": []})
+            store.update(lambda d: d["notes"].pop() if d["notes"] else None)
+            self._last_cmd = None
+            return Reply("Undone. That note is deleted.")
+        if last.name == "calendar.add" and last.slots.get("title"):
+            title = last.slots["title"]
+
+            def drop_newest(d):
+                for idx in range(len(d["events"]) - 1, -1, -1):
+                    if d["events"][idx]["title"] == title:
+                        del d["events"][idx]
+                        return
+            s.store("calendar", {"events": []}).update(drop_newest)
+            for i in s.scheduler.list("reminder"):
+                if i.label.startswith(title + " starts in"):
+                    s.scheduler.remove([i.id])
+            self._last_cmd = None
+            return Reply(f"Undone. {title.capitalize()} is off your calendar.")
+        return Reply("There's nothing I can undo there.")
 
     # ── internals ─────────────────────────────────────────────────────────────
 
@@ -151,6 +284,22 @@ class Dialog:
                 return Reply("I'll take that as a no.")
             if pending.kind == "slot" and pending.fill:
                 return pending.fill(raw, text)
+
+        # a follow-up to the previous command: "and tomorrow?", "make it 15", "undo that", "another one"
+        if self._last_cmd is not None and self.clock() - self._last_cmd_at < FOLLOW_UP_SECONDS:
+            ref = datetime.fromtimestamp(self._last_created[0].due) if self._last_created else None
+            fu = followup.resolve(text, self._last_cmd, self.skills.now(), ref)
+            if fu is not None:
+                return self._follow_up(fu[0], fu[1], raw)
+        if intent and intent.name == "shortcut.teach":
+            return self._teach(intent)
+        if intent and intent.name == "shortcut.correct":
+            return self._correct(intent)
+        # a personal shortcut ("lights out" -> "lock the computer"), taught, corrected or learned
+        if intent is None or intent.name not in CONTROL:
+            shortcut = self._shortcut_for(text)
+            if shortcut is not None:
+                return self._run(shortcut, raw)
 
         if intent and intent.name == "repeat":
             return Reply(self.last_text or "I haven't said anything yet.")
@@ -176,6 +325,7 @@ class Dialog:
         log.info("LLM rewrite: %s %r", kind, command)
         rewritten = rules.parse(normalize(command)) if command else None
         if kind == "question" and rewritten and rewritten.name in READ_ONLY:
+            self._learn_shortcut(text, command)
             return self._run(rewritten, command)      # "how's it looking outside" -> "what's the weather"
         if kind == "command" and rewritten and rewritten.name in WRITES_NEED_ASKING and not ASKED_TO_WRITE.search(text):
             log.info("ignoring rewrite to %s: the user didn't ask for one", rewritten.name)
@@ -185,6 +335,7 @@ class Dialog:
                 if rewritten.name in RISKY_AFTER_REWRITE:
                     return confirm(f"Just to check, you want me to {command}?", lambda: self._run(rewritten, command),
                                    on_no="Okay, I won't.")
+                self._learn_shortcut(text, command)   # next time: instant, exact, no model needed
                 return self._run(rewritten, command)
         return self._chat(raw)
 

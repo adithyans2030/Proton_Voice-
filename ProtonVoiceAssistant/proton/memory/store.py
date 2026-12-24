@@ -29,7 +29,11 @@ CREATE TABLE IF NOT EXISTS turns (
     kind TEXT NOT NULL, actions TEXT NOT NULL DEFAULT '', emb BLOB);
 CREATE INDEX IF NOT EXISTS turns_ts ON turns(ts);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS shortcuts (
+    phrase TEXT PRIMARY KEY, command TEXT NOT NULL, source TEXT NOT NULL,
+    created TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0);
 """
+MAX_SHORTCUTS = 500
 MAX_FACTS = 1000
 DUPLICATE = 0.92        # this similar to an existing fact = the same fact
 _STOP = set("a an the is are was were am i my me you your to of in on at for and or it this that what when "
@@ -177,6 +181,42 @@ class MemoryStore:
             with self._lock, self._con() as con:
                 con.executemany("UPDATE facts SET uses = uses + 1 WHERE text = ?", [(t,) for t in hits])
         return out
+
+    # ── shortcuts: "when I say X I mean Y", learned or taught ──────────────────
+
+    def add_shortcut(self, phrase: str, command: str, source: str) -> None:
+        """phrase and command are normalized text. source: 'learned' (the AI worked it out and it ran),
+        'corrected' ("no, I meant ..."), or 'taught' ("when I say X, I mean Y")."""
+        if self.paused or not phrase or not command or phrase == command:
+            return
+        with self._lock, self._con() as con:
+            con.execute("INSERT OR REPLACE INTO shortcuts(phrase, command, source, created, uses) VALUES(?,?,?,?,0)",
+                        (phrase, command, source, self._ts()))
+            con.execute("DELETE FROM shortcuts WHERE phrase IN (SELECT phrase FROM shortcuts ORDER BY created DESC "
+                        "LIMIT -1 OFFSET ?)", (MAX_SHORTCUTS,))
+
+    def shortcut(self, phrase: str) -> str | None:
+        with self._lock, self._con() as con:
+            row = con.execute("SELECT command FROM shortcuts WHERE phrase = ?", (phrase,)).fetchone()
+            if row:
+                con.execute("UPDATE shortcuts SET uses = uses + 1 WHERE phrase = ?", (phrase,))
+        return row["command"] if row else None
+
+    def shortcuts(self) -> list[sqlite3.Row]:
+        with self._con() as con:
+            return con.execute("SELECT * FROM shortcuts ORDER BY created DESC").fetchall()
+
+    def delete_shortcut(self, phrase: str) -> str | None:
+        """Remove the shortcut whose phrase best matches; returns its phrase."""
+        rows = self.shortcuts()
+        if not rows:
+            return None
+        best = max(rows, key=lambda r: _overlap(phrase, r["phrase"]) + (1 if r["phrase"] == phrase else 0))
+        if _overlap(phrase, best["phrase"]) < 0.5 and best["phrase"] != phrase:
+            return None
+        with self._lock, self._con() as con:
+            con.execute("DELETE FROM shortcuts WHERE phrase = ?", (best["phrase"],))
+        return best["phrase"]
 
     # ── conversation log ──────────────────────────────────────────────────────
 

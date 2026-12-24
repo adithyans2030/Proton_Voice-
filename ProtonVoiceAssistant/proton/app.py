@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import gc
 import logging
 import logging.handlers
 import sys
@@ -78,6 +79,18 @@ def build_dialog(settings: Settings, on_due=None, on_missed=None, with_llm: bool
     return dialog, scheduler, llm
 
 
+BOOT_ATTEMPTS = 4      # memory-related start-up failures are retried after 20, 40 and 60 s
+
+
+def is_memory_error(exc: BaseException) -> bool:
+    """Out-of-memory, as Python or the model libraries report it (e.g. "mkl_malloc: failed to allocate memory")."""
+    if isinstance(exc, MemoryError):
+        return True
+    text = str(exc).lower()
+    return any(w in text for w in ("failed to allocate", "out of memory", "bad_alloc", "not enough memory",
+                                   "mkl_malloc", "cannot allocate"))
+
+
 def build_wake(settings: Settings, vad_class):
     """"omi" (default): tiny Whisper on each spoken snippet. "hey_jarvis": the openWakeWord model."""
     from proton.wake import KeywordWake, WhisperWake
@@ -125,6 +138,44 @@ class VoiceApp:
         threading.Thread(target=self._boot, name="boot", daemon=True).start()
 
     def _boot(self) -> None:
+        """Start everything. If memory is too tight (common at login while Windows is still busy, or with other
+        heavy programs open), release what was half-loaded, wait and try again instead of giving up."""
+        for attempt in range(1, BOOT_ATTEMPTS + 1):
+            try:
+                self._boot_once()
+                return
+            except Exception as exc:
+                log.exception("start-up failed (attempt %d of %d)", attempt, BOOT_ATTEMPTS)
+                if is_memory_error(exc) and attempt < BOOT_ATTEMPTS:
+                    wait = 20 * attempt
+                    self._state("sleeping")
+                    self._text(f"Not enough free memory to start yet. Trying again in {wait} seconds...", wait + 5)
+                    gc.collect()
+                    time.sleep(wait)
+                    continue
+                self.error = str(exc)
+                self._state("sleeping")
+                hint = " Close some programs and restart me." if is_memory_error(exc) else ""
+                self._text(f"I couldn't start: {exc}.{hint} See the log in {self.settings.logs_dir}.", 120)
+                return
+
+    def _cleanup_partial(self) -> None:
+        """Free what a failed start-up attempt already loaded (the voice thread holds its model in memory)."""
+        speaker, self._speaker = getattr(self, "_speaker", None), None
+        if speaker is not None:
+            try:
+                speaker.close()
+            except Exception:
+                pass
+        mic, self.mic = self.mic, None
+        if mic is not None:
+            try:
+                mic.close()
+            except Exception:
+                pass
+        self.engine = None
+
+    def _boot_once(self) -> None:
         try:
             from proton.audio import VAD, Mic, Sounds, Transcriber
             from proton.engine import Engine
@@ -147,7 +198,7 @@ class VoiceApp:
             missed = []
             dialog, scheduler, llm = build_dialog(s, on_due=lambda i: self.engine and self.engine.on_due(i),
                                                   on_missed=missed.extend)
-            speaker = make_speaker(s.voice, s.models_dir, s.speech_rate)
+            speaker = self._speaker = make_speaker(s.voice, s.models_dir, s.speech_rate)
             vad, sounds = VAD(s.models_dir), Sounds(s.home / "sounds")
             wake = build_wake(s, VAD)
             stt_thread.join()
@@ -175,11 +226,9 @@ class VoiceApp:
             if missed:
                 self.engine.on_missed(missed)
             self.engine.run(self.mic.frames())
-        except Exception as exc:
-            log.exception("start-up failed")
-            self.error = str(exc)
-            self._state("sleeping")
-            self._text(f"I couldn't start: {exc}. See the log in {self.settings.logs_dir}.", 120)
+        except Exception:
+            self._cleanup_partial()
+            raise
 
     def _start_llm(self, llm) -> None:
         """Make sure Ollama is running (start it if needed), then load the model so the first question is quick."""

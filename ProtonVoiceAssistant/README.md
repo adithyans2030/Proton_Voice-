@@ -121,6 +121,23 @@ Before answering, Proton recalls the facts and past conversations **related to w
 Settings (`config.toml`, `[memory]`): `learn = false` turns automatic learning off (explicit "remember that"
 still works); `keep_conversations_days` sets how long history is kept.
 
+### It learns your way of speaking
+
+- **Shortcuts it learns by itself.** When an unusual phrase needs the AI to work out ("it's way too loud in
+  here" → set the volume), Omi saves it; the next time it's instant (measured 16 s → 0.06 s) and exact.
+- **Corrections.** "No, I meant pause" does the right thing and remembers that your previous phrase meant it.
+- **Teaching.** "When I say lights out, I mean lock the computer."
+- "What shortcuts have you learned?" · "Forget the shortcut for lights out".
+
+Shortcuts match your exact (cleaned-up) words only: a near-miss could turn "up" into "down". Risky actions
+(shutting down, sending email…) are never learned automatically, and still ask before running.
+
+### Follow-ups
+
+Within two minutes of a command: "What's the weather?" → **"And tomorrow?"** / **"What about in Mumbai?"** ·
+"Set a timer for 10 minutes" → **"Make it 15"** · "Wake me up at 7" → **"Make it 7:30"** (still morning) ·
+**"Undo that"** (timers, alarms, reminders, to-dos, notes, calendar events) · "Tell me a joke" → **"Another one"**.
+
 ### Documents
 
 The agent can read files in parts, summarise a whole document (it reads it
@@ -180,7 +197,7 @@ email account and contacts, smart-home device URLs, extra app names.
 ## Development
 
 ```powershell
-& $py -m pytest                     # 355 tests, no microphone or network needed
+& $py -m pytest                     # 390 tests, no microphone or network needed
 & $py scripts\eval_agent.py         # agent reliability on 10 real tasks (needs Ollama; changes nothing)
 & $py scripts\timing_report.py      # how fast Omi answers: medians per stage, slowest requests
 & $py scripts	iming_report.py      # how fast Omi answers: medians per stage, slowest requests

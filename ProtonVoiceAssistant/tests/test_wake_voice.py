@@ -102,3 +102,35 @@ def test_make_speaker_falls_back_to_windows_voice(tmp_path, monkeypatch):
     monkeypatch.setattr(tts, "Speaker", lambda voice, rate: made.append(voice) or "sapi")
     assert tts.make_speaker("piper:no-such-voice", tmp_path) == "sapi" and made == ["Zira"]
     assert tts.make_speaker("Hazel", tmp_path) == "sapi" and made[-1] == "Hazel"
+
+
+def test_startup_retries_on_memory_errors(tmp_path, monkeypatch):
+    import proton.app as app_mod
+    from proton.config import load_settings
+    monkeypatch.setattr(app_mod.time, "sleep", lambda s: None)
+    shown, attempts = [], []
+
+    class UI:
+        def set_state(self, s): pass
+        def show_text(self, t, secs=8): shown.append(t)
+    app = app_mod.VoiceApp(load_settings(tmp_path), ui=UI())
+
+    def boot_once():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise RuntimeError("mkl_malloc: failed to allocate memory")
+    app._boot_once = boot_once
+    app._boot()
+    assert len(attempts) == 3 and app.error is None
+    assert "Trying again in 20 seconds" in shown[0] and "Trying again in 40 seconds" in shown[1]
+    attempts.clear()
+    app._boot_once = lambda: (_ for _ in ()).throw(ValueError("bad config"))       # not memory: no retry
+    app._boot()
+    assert app.error == "bad config"
+
+
+def test_is_memory_error():
+    from proton.app import is_memory_error
+    assert is_memory_error(MemoryError())
+    assert is_memory_error(RuntimeError("mkl_malloc: failed to allocate memory"))
+    assert not is_memory_error(RuntimeError("model file not found"))

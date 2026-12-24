@@ -47,7 +47,9 @@ def main():
     real = load_settings()
     scratch = Path(tempfile.mkdtemp(prefix="proton-agent-eval-"))
     (scratch / "data").mkdir()
-    s = dataclasses.replace(real, home=scratch, contacts={"priya": "priya@example.com"})
+    model = sys.argv[1] if len(sys.argv) > 1 else real.agent_model      # optional: model to test
+    s = dataclasses.replace(real, home=scratch, contacts={"priya": "priya@example.com"}, agent_model=model,
+                            llm_model=model)
     llm = LLM(s.llm_url, s.llm_model)
     if not llm.ensure_running() or not llm.has_model(s.agent_model):
         print(f"Needs Ollama with {s.agent_model}")

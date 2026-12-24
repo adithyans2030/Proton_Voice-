@@ -88,6 +88,14 @@ def clean_for_speech(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Models that "think" before answering by default. Thinking adds seconds to every spoken reply, so it is off.
+THINKING_MODELS = ("qwen3", "deepseek-r1", "magistral", "gpt-oss")
+
+
+def no_think(model: str) -> dict:
+    return {"think": False} if model and model.lower().startswith(THINKING_MODELS) else {}
+
+
 class RewriteFailed(ValueError):
     """The model answered, but not with a usable command, even after a retry."""
 
@@ -199,7 +207,7 @@ class LLM:
         problem = ""
         for attempt in range(attempts):
             r = self._post("/api/chat", timeout=self.timeout, json={
-                "model": self.model, "stream": False, "format": REWRITE_SCHEMA, "keep_alive": "30m",
+                "model": self.model, "stream": False, "format": REWRITE_SCHEMA, "keep_alive": "30m", **no_think(self.model),
                 "options": {"temperature": 0 if attempt == 0 else 0.3, "num_predict": 60}, "messages": messages})
             r.raise_for_status()
             try:
@@ -225,7 +233,7 @@ class LLM:
         """One agent step using Ollama's native tool calling. Returns the assistant message
         (with "tool_calls" when the model wants to use a tool)."""
         r = self._post("/api/chat", timeout=timeout, json={
-            "model": model, "stream": False, "keep_alive": "30m", "messages": messages, "tools": tools,
+            "model": model, "stream": False, "keep_alive": "30m", "messages": messages, "tools": tools, **no_think(model),
             "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 600}})
         r.raise_for_status()
         return r.json()["message"]
@@ -234,7 +242,7 @@ class LLM:
                    num_predict: int = 300, timeout: float = 60) -> dict:
         """A JSON answer that follows `schema` (Ollama structured output)."""
         r = self._post("/api/chat", timeout=timeout, json={
-            "model": model or self.model, "stream": False, "format": schema, "keep_alive": "30m",
+            "model": model or self.model, "stream": False, "format": schema, "keep_alive": "30m", **no_think(model or self.model),
             "options": {"temperature": 0, "num_predict": num_predict},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
         r.raise_for_status()
@@ -244,7 +252,7 @@ class LLM:
                  timeout: float = 180, temperature: float = 0.3) -> str:
         """One complete answer (for documents, code and summaries)."""
         r = self._post("/api/chat", timeout=timeout, json={
-            "model": model or self.model, "stream": False, "keep_alive": "30m",
+            "model": model or self.model, "stream": False, "keep_alive": "30m", **no_think(model or self.model),
             "options": {"temperature": temperature, "num_predict": num_predict, "num_ctx": 4096},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
         r.raise_for_status()
@@ -256,7 +264,7 @@ class LLM:
         system = chat_system_prompt(user_name, now or datetime.now(), facts, persona)
         messages = [{"role": "system", "content": system}] + history
         with self._post("/api/chat", stream=True, timeout=self.timeout, json={
-                "model": self.model, "stream": True, "keep_alive": "30m", "messages": messages,
+                "model": self.model, "stream": True, "keep_alive": "30m", "messages": messages, **no_think(self.model),
                 "options": {"temperature": 0.4, "num_predict": 220}}) as r:
             r.raise_for_status()
             buf = ""

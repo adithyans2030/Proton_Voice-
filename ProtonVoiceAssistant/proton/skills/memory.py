@@ -81,6 +81,25 @@ def forget(s, intent):
     return Reply(f"Forgotten: {_first_person(text)}.")
 
 
+@skill("shortcut.list")
+def shortcut_list(s, intent):
+    rows = _mem(s).shortcuts()
+    if not rows:
+        return Reply("I haven't learned any shortcuts yet. Teach me one: when I say lights out, I mean lock the computer.")
+    shown = [f"“{r['phrase']}” means {r['command']}" for r in rows[:6]]
+    more = f" And {len(rows) - 6} more." if len(rows) > 6 else ""
+    return Reply(f"I know {len(rows)} shortcut{'s' if len(rows) > 1 else ''}: " + "; ".join(shown) + "." + more)
+
+
+@skill("shortcut.forget")
+def shortcut_forget(s, intent):
+    phrase = intent.slots.get("phrase", "")
+    if not phrase:
+        return Reply("Which shortcut should I forget?")
+    gone = _mem(s).delete_shortcut(phrase)
+    return Reply(f"Forgotten: “{gone}”." if gone else "I don't have a shortcut like that.")
+
+
 @skill("memory.pause")
 def pause(s, intent):
     _mem(s).set_paused(True)
