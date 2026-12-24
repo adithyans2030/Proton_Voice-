@@ -1,6 +1,7 @@
 # Nebula — a local, Alexa-style voice assistant for Windows
 
-Say **"Hey Nebula"**, then ask (or in one breath: *"Nebula, what time is it?"*). Nebula runs on your own PC: the wake word, speech recognition,
+Say **"Hey Nebula"** (or **"Hey Buddy"**, **"Hey Bud"**, **"Hey Fred"**), then ask, or in one breath: *"Nebula, what time is it?"*.
+After an answer it keeps listening for 15 seconds, so you can go on without the name. Nebula runs on your own PC: the wake word, speech recognition,
 understanding, the AI and the voice all work offline. The internet is used only when you ask for
 something that needs it (weather, web search, Wikipedia, YouTube, email, smart-home webhooks).
 
@@ -40,7 +41,7 @@ In PowerShell, from the `ProtonVoiceAssistant` folder:
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1             # venv + models in %LOCALAPPDATA%\Proton
 $py = "$env:LOCALAPPDATA\Proton\venv\Scripts\python.exe"
 & $py -m proton mic-test              # check it hears "Hey Nebula"
-..\start_proton.bat                   # start with the desktop robot
+..\start_proton.bat                   # start with the hologram
 & $py -m proton autostart install     # start at every login
 ```
 
@@ -52,7 +53,26 @@ For conversation and the smarter understanding, install [Ollama](https://ollama.
 Proton starts Ollama itself whenever it isn't running (at start-up, after waking from sleep, after a
 crash or an Ollama update), so you never need to start it by hand.
 
-Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
+## The hologram
+
+Nebula's window is a hologram, small in the corner of the screen. It shows what Nebula is doing (listening, thinking,
+speaking) and what was said. Drag it by its title. Point at it for the buttons:
+
+| Do this | By voice | Button or key |
+|---|---|---|
+| Fill the screen / go back to the corner | show the hologram · close the hologram | EXPAND, SMALL, Esc |
+| Spin | spin the hologram · rotate it to the left · stop spinning | drag, SPIN, S |
+| Zoom | zoom in · zoom out | scroll, + and − |
+| Start again | reset the view | RESET, R |
+| Hand gestures | turn on hand gestures · turn off hand gestures | GESTURES, G |
+| Stop listening for a while | stop listening | PAUSE, RESUME |
+| Close Nebula | | EXIT |
+
+Hand gestures: pinch thumb and index finger and move to spin; pinch with both hands and spread them to zoom. The camera is on
+only while gestures are, and its picture stays in that window.
+
+The old robot is still there: `ui = "robot"` under `[window]` in `config.toml`. It is also used if this PC can't show
+the hologram.
 
 ## Built with (added 2026-12-24)
 
@@ -63,7 +83,7 @@ Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv6 tiny | Reads text on the screen and on paper. In `scripts/compare_ocr.py` it got 1.3% of characters wrong on dark-editor code, against 15.7% for Windows OCR. It takes about 3 s on a page full of text (Windows: 0.2 s); `[screen] ocr = "windows"` switches back. | Apache-2.0 |
 | [playwright-mcp](https://github.com/microsoft/playwright-mcp) | A Chrome window Nebula can drive, with an empty profile (none of your logins). When the agent wants to click or type, it asks you first. Needs Node.js. | Apache-2.0 |
 | [CosyVoice](https://github.com/QwenAudio/CosyVoice) 300M | Makes audio files from copied text. It isn't the speaking voice: on a GTX 1650 it takes about 9 s before the first word. Optional, 8 GB: `scripts/setup_cosyvoice.ps1`. | Apache-2.0 |
-| [ultron-by-sagar-builds](https://github.com/SAGAR-TAMANG/ultron-by-sagar-builds) | The hologram window: its original 3D scene and hand gestures. Click GESTURES or press G, then pinch and move one hand to spin the orb, or pinch both hands and spread them to zoom. The hand tracker ([MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache-2.0) runs on this PC, and the camera is on only while gestures are. | MIT |
+| [ultron-by-sagar-builds](https://github.com/SAGAR-TAMANG/ultron-by-sagar-builds) | Nebula's window: its 3D scene and hand gestures. The scene looks the same but its lines and words are drawn in far fewer steps (263 instead of 2,415 per frame), so it can stay open all day. The hand tracker ([MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache-2.0) runs on this PC, and the camera is on only while gestures are. | MIT |
 
 `scripts/full_test.py` tries the whole application with spoken commands in place of the microphone.
 
@@ -86,7 +106,7 @@ versions of its ideas.
 | Seeing (webcam) | what do you see · can you see my phone · how many people are in the room · read this paper |
 | Nebula's browser | browse to wikipedia · click on Sign up · type red shoes into the search box and press enter · stop browsing |
 | Recordings | turn my clipboard into audio (makes a WAV file from the text you copied) |
-| Hologram | show the hologram · close the hologram (also in the robot's right-click menu) |
+| Hologram | show the hologram · close the hologram · zoom in · spin the hologram · reset the view · turn on hand gestures |
 | News | what's the news · what's the world news · give me the finance headlines · open world monitor |
 | Apps & sites | open Chrome · open YouTube · launch Visual Studio Code · close Notepad · close this window |
 | PC | lock the computer · battery · how's my computer doing · shut down / restart the computer (asks first) · cancel the shutdown |
@@ -171,7 +191,7 @@ gets an excerpt and an offer to summarise), "Copy the text on my screen" (to the
 the answer comes from the local model. Code: `proton/screen.py`, `proton/skills/screen.py`.
 
 - Only when you ask. The screenshot stays in memory and is never saved; only the recognised text is used.
-- Nebula's own robot and speech bubble are blanked out first (the bubble would echo your request back).
+- Nebula's own window is left out of the picture (its caption would echo your request back).
 - Screen text is treated as data, never as instructions, so a web page can't tell Nebula what to do.
 - If Nebula itself has focus, it reads the window behind it. Windows OCR needs an installed OCR language
   (English comes with English Windows).
@@ -212,8 +232,11 @@ email account and contacts, smart-home device URLs, extra app names.
   (stored in Windows Credential Manager, never in a file). Gmail needs an App Password.
 - **Smart home:** each device needs an `on` and `off` URL — an IFTTT webhook, a Home Assistant
   webhook, or a local smart-plug API.
-- **Follow-up mode:** `follow_up_seconds = 6` keeps listening after each answer without the wake
-  word (off by default, so conversation in the room isn't acted on).
+- **Conversation:** `follow_up_seconds = 15` is how long it listens after each answer without needing the name; 0 turns
+  that off. Speech that doesn't sound like a request is ignored, but a question someone else asks in the room can still get
+  an answer. "Thank you", "that's all" or "stop" ends it at once, and so does starting music.
+- **Names:** `phrase = "nebula, buddy, bud, fred"` under `[wake_word]`. Any names work. People say "buddy" to each other, so
+  "Buddy ..." without "hey" counts only when a request follows.
 
 ## Privacy and safety
 
@@ -227,7 +250,7 @@ email account and contacts, smart-home device URLs, extra app names.
 ## Other modes
 
 ```powershell
-& $py -m proton headless            # no robot; status in the console
+& $py -m proton headless            # no window; status in the console
 & $py -m proton text                # type instead of speaking (add --speak to hear replies)
 & $py -m proton simulate file.wav   # whole pipeline on a 16 kHz mono recording (uses a scratch data folder)
 & $py -m proton mic-test            # live wake-word and speech levels
@@ -244,7 +267,8 @@ email account and contacts, smart-home device URLs, extra app names.
 
 Code: `proton/` — `engine.py` (voice loop), `audio.py`, `tts.py`, `dialog.py`, `nlu/` (parsing and
 rules), `llm.py`, `scheduler.py`, `skills/` (one module per area), `windows.py` (everything that
-touches Windows). The robot is `ui/overlay.py`.
+touches Windows). The window is `ui/hologram_window.py` (page and 3D scene in
+`ui/hologram/`); the robot is `ui/overlay.py`.
 
 ## Known limits
 

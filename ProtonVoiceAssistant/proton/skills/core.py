@@ -22,8 +22,10 @@ JOKES = [
 ]
 
 HELP = ("I can set timers, alarms and reminders, keep your to-do list and notes, control volume, brightness "
-        "and music, open and close apps, take screenshots, read your screen, look through the camera, browse the web, lock the PC, tell you the weather, search the web, "
-        "check your email and calendar, switch smart devices, and answer questions. Just say {wake} first.")
+        "and music, open and close apps, take screenshots, read your screen, look through the camera, browse the web, "
+        "lock the PC, tell you the weather and the news, search the web, check your email and calendar, "
+        "write documents and code, run routines, remember things about you, switch smart devices, "
+        "handle tasks with several steps, and answer questions. {holo}Just say {wake} first{more}.")
 
 
 def _clock(dt) -> str:
@@ -43,7 +45,9 @@ def date_today(s, intent):
 
 @skill("help")
 def help_(s, intent):
-    return Reply(HELP.format(wake=s.settings.wake_words))
+    holo = "You can also ask me to spin or zoom the hologram, or turn on hand gestures. " if s.settings.ui == "hologram" else ""
+    more = ", then keep talking; I'll go on listening" if s.settings.follow_up_seconds > 0 else ""
+    return Reply(HELP.format(wake=s.settings.wake_words, holo=holo, more=more))
 
 
 @skill("joke")
@@ -89,19 +93,32 @@ def hologram(s, intent):
     return Reply("Opening the hologram.", action="hologram")
 
 
+HOLO = {"in": "Zooming in.", "out": "Zooming out.", "reset": "View reset.", "spin": "Spinning.", "spin_left": "Spinning.",
+        "spin_right": "Spinning.", "spin_stop": "Holding still.", "gestures_off": "Hand gestures off. The camera is off too.",
+        "gestures_on": "Turning on hand gestures. Pinch and move one hand to spin, or pinch both and spread them to zoom."}
+
+
+@skill("ui.holo")
+def holo(s, intent):
+    if s.settings.ui != "hologram":
+        return Reply("I can only do that when the hologram is my window, not the robot.")
+    return Reply(HOLO[intent.slots["action"]], action="holo." + intent.slots["action"])
+
+
 @skill("ui.hologram_off")
 def hologram_off(s, intent):
-    return Reply("Hologram closed.", action="hologram_off")
+    text = "The hologram is back in its corner." if s.settings.ui == "hologram" else "Hologram closed."
+    return Reply(text, action="hologram_off")
 
 
 @skill("ui.console")
 def ui_console(s, intent):
-    return Reply("Console view.", action="console")
+    return Reply("Full view." if s.settings.ui == "hologram" else "Console view.", action="console")
 
 
 @skill("ui.compact")
 def ui_compact(s, intent):
-    return Reply("Compact view.", action="compact")
+    return Reply("Small view." if s.settings.ui == "hologram" else "Compact view.", action="compact")
 
 
 @skill("alarm.snooze")

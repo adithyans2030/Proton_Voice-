@@ -4,6 +4,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { mergeLines } from "./mergeLines";
+import { TextCloud } from "./textCloud";
 
 export interface OrbSceneApi {
   /** Rotate the camera around the orb by the given angles (radians). */
@@ -420,65 +422,9 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     "impl Orb", "async {}", "spawn()", "arc::new", ".unwrap",
   ];
 
-  interface SpriteDrift {
-    phi: number;
-    theta: number;
-    r: number;
-    speed: number;
-  }
-
-  function makeTextSprite(text: string, size = 0.08) {
-    const c = document.createElement("canvas");
-    c.width = 256;
-    c.height = 32;
-    const ctx = c.getContext("2d")!;
-    ctx.font = "bold 14px Courier New";
-    const alpha = 0.35 + Math.random() * 0.55;
-    ctx.fillStyle = `rgba(255, ${(130 + Math.random() * 80) | 0}, ${(20 + Math.random() * 30) | 0}, ${alpha})`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, 128, 16);
-    const tex = new THREE.CanvasTexture(c);
-    tex.minFilter = THREE.LinearFilter;
-    const s = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: tex,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    s.scale.set(size * 5, size * 0.7, 1);
-    return s;
-  }
-
-  function scatterText(count: number, sizeFn: () => number, rFn: () => number, speedScale: [number, number]) {
-    const group = new THREE.Group();
-    for (let i = 0; i < count; i++) {
-      const sp = makeTextSprite(
-        codeSnippets[Math.floor(Math.random() * codeSnippets.length)],
-        sizeFn(),
-      );
-      const phi = Math.acos(2 * Math.random() - 1);
-      const theta = Math.random() * Math.PI * 2;
-      const r = rFn();
-      sp.position.set(
-        r * Math.sin(phi) * Math.cos(theta),
-        r * Math.cos(phi),
-        r * Math.sin(phi) * Math.sin(theta),
-      );
-      sp.userData = {
-        phi,
-        theta,
-        r,
-        speed:
-          (speedScale[0] + Math.random() * speedScale[1]) *
-          (Math.random() > 0.5 ? 1 : -1),
-      } satisfies SpriteDrift;
-      group.add(sp);
-    }
-    return group;
-  }
+  // For Nebula the words are drawn in one go (textCloud.ts) instead of as 1700 sprites
+  const scatterText = (count: number, sizeFn: () => number, rFn: () => number, speedScale: [number, number]) =>
+    new TextCloud(codeSnippets, count, sizeFn, rFn, speedScale);
 
   // On outer sphere — dense text coverage
   const textOuter = scatterText(
@@ -698,6 +644,9 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
   let rafId = 0;
   let disposed = false;
 
+  // Added for Nebula: far fewer draw calls, the same picture
+  [outerShell, shell2, innerCore, ...(panelGroup.children as THREE.Group[])].forEach(mergeLines);
+
   function animate() {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
@@ -758,22 +707,9 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     });
 
     // Text drift
-    const driftGroups: [THREE.Group, number][] = [
-      [textOuter, 1],
-      [textInner, 2],
-      [textAmbient, 1.2],
-    ];
-    for (const [group, mult] of driftGroups) {
-      group.children.forEach((sp) => {
-        const u = sp.userData as SpriteDrift;
-        u.theta += u.speed * mult;
-        sp.position.set(
-          u.r * Math.sin(u.phi) * Math.cos(u.theta),
-          u.r * Math.cos(u.phi),
-          u.r * Math.sin(u.phi) * Math.sin(u.theta),
-        );
-      });
-    }
+    textOuter.drift(1);
+    textInner.drift(2);
+    textAmbient.drift(1.2);
 
     // Scan rings sweeping
     const scanY1 = Math.sin(t * 0.4) * R1;

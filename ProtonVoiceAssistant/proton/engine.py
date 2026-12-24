@@ -5,6 +5,9 @@ Transcription, understanding and speaking run on a worker thread so the wake wor
 while Nebula talks: saying "Hey Nebula" mid-answer (barge-in) silences it and starts listening.
 "Nebula, what time is it?" in one breath skips the listening step: the wake detector already heard it.
 
+Conversation: after an answer it goes on listening for follow_up_seconds, so the next request needs no name.
+Speech that doesn't sound meant for Nebula (dialog.meant_for_me) is ignored, and doesn't extend that time.
+
 Every request's timings (listening, transcription, understanding, time to first word) go to the log and
 to logs/timings.jsonl; scripts/timing_report.py summarises them.
 """
@@ -25,12 +28,14 @@ from proton.dialog import Dialog
 from proton.nlu.parse import say_time
 from proton.reply import Reply
 from proton.scheduler import Item
+from proton.wake import match_wake
 
 log = logging.getLogger("proton.engine")
 
 IDLE, LISTENING, THINKING, SPEAKING, SLEEPING = "idle", "listening", "thinking", "speaking", "sleeping"
 RING_SECONDS = 60
 WAKE_COOLDOWN = 1.0          # ignore further detections this long after one
+LEAD_IN = 8                  # frames (0.64 s) kept from before you start talking
 
 
 @dataclass
@@ -69,6 +74,7 @@ class Engine:
         self._endpointer: Endpointer | None = None
         self._timing = Timing(woke=time.perf_counter())
         self._follow_up = False
+        self._open_until: float | None = None    # conversation: when it goes back to needing the name
         self._last_wake = 0.0
         self._ringing_until = 0.0
         self._paused = False
@@ -124,6 +130,8 @@ class Engine:
                 turn = self._turn
                 threading.Thread(target=self._respond, args=(audio, turn, self._timing), name="respond",
                                  daemon=True).start()
+            elif result == "waiting":
+                del self._buffer[:-LEAD_IN]
             elif result == "timeout":
                 self._buffer = []
                 if not self._follow_up:
@@ -150,13 +158,19 @@ class Engine:
             else:
                 self.start_listening()
 
-    def start_listening(self, follow_up: bool = False, timeout: float | None = None) -> None:
+    def _converse(self) -> None:
+        """Go on listening after an answer, without the wake word."""
+        seconds = self.settings.follow_up_seconds
+        self.start_listening(follow_up=True, timeout=seconds, open_until=time.monotonic() + seconds)
+
+    def start_listening(self, follow_up: bool = False, timeout: float | None = None,
+                        open_until: float | None = None) -> None:
         if not follow_up:
             self.sounds.play("wake")
         self._timing = Timing(woke=time.perf_counter(), follow_up=follow_up)
         self.vad.reset()
         self._buffer = []
-        self._follow_up = follow_up
+        self._follow_up, self._open_until = follow_up, open_until
         self._endpointer = Endpointer(start_timeout=timeout or (6.0 if follow_up else 5.0))
         self._set(LISTENING)
 
@@ -168,9 +182,26 @@ class Engine:
             t0 = time.perf_counter()
             text = self.stt.transcribe(audio)
             timing.stt = time.perf_counter() - t0
-            log.info("transcribed in %.2fs: %r", timing.stt, text)
             if turn != self._turn:
                 return
+            if self._open_until is not None:             # nobody said the name: was that for me?
+                if getattr(self.stt, "dropped", "") in ("thank you", "bye"):
+                    self._set(IDLE)      # perhaps you, perhaps only noise: end the conversation, but say nothing
+                    return
+                woke, rest = match_wake(text, self.settings.wake_phrase)
+                if woke and not rest:
+                    self.start_listening()
+                    return
+                if not woke and not self.dialog.meant_for_me(text):
+                    log.info("ignored %d characters of speech that weren't for me", len(text))
+                    left = self._open_until - time.monotonic()
+                    if left > 1:
+                        self.start_listening(follow_up=True, timeout=left, open_until=self._open_until)
+                    else:
+                        self._set(IDLE)
+                    return
+                text = rest or text
+            log.info("transcribed in %.2fs: %r", timing.stt, text)
             if not text:
                 if not self._follow_up:
                     self.sounds.play("close")
@@ -214,7 +245,7 @@ class Engine:
             self.interrupt()
             self._set(IDLE)
             return
-        if reply.action in ("console", "compact", "hologram", "hologram_off"):
+        if reply.action in ("console", "compact", "hologram", "hologram_off") or (reply.action or "").startswith("holo."):
             self.on_ui(reply.action)
         spoken = []
         if reply.sentences is not None:
@@ -244,19 +275,25 @@ class Engine:
             return
         if reply.expects_answer or (reply.sentences is not None and self.dialog.pending is not None):
             self.start_listening(follow_up=True)      # a question, possibly asked mid-task by the agent
-        elif self.settings.follow_up_seconds > 0 and (reply.text or spoken):
-            self.start_listening(follow_up=True, timeout=self.settings.follow_up_seconds)
+        elif self.settings.follow_up_seconds > 0 and (reply.text or spoken) and not self.dialog.conversation_over():
+            self._converse()
         else:
             self._set(IDLE)
+
+    def _busy(self) -> bool:
+        """You are talking to it, or it to you (not: just waiting to see if you say more)."""
+        if self.state == LISTENING and self._open_until is not None and not self._endpointer.started:
+            return False
+        return self.state in (LISTENING, THINKING, SPEAKING)
 
     def say(self, text: str, seconds: float = 8) -> None:
         """Speak something Proton starts on its own (reminders, routines, start-up notices).
         If you're talking to Proton right then, it waits (up to a minute) instead of talking over you."""
         def run():
             deadline = time.monotonic() + 60
-            while self.state in (LISTENING, THINKING, SPEAKING) and time.monotonic() < deadline:
+            while self._busy() and time.monotonic() < deadline:
                 time.sleep(0.25)
-            if self.state in (LISTENING, THINKING, SPEAKING) or self._paused:
+            if self._busy() or self._paused:
                 return  # still busy (or muted): the bubble already shows it
             turn = self._turn
             self._set(SPEAKING)

@@ -1,8 +1,9 @@
-"""The hologram view: a glowing holographic orb in a window of its own.
+"""The hologram: a glowing holographic orb. ui/hologram_window.py shows it as Nebula's face; this module serves its
+page, and opens it in a browser window for those who chose the robot (ui = "robot" in config.toml).
 
 The look is the open-source interface of ultron-by-sagar-builds (MIT, see ui/hologram), running its original
 Three.js scene and hand tracker. The robot, the console, the voice and everything Nebula can do are the same
-with or without it. Nothing runs until it is opened, and it needs no internet.
+with either. It needs no internet.
 
 Hand gestures (the GESTURES button or G; off at first): pinch thumb and index finger and move to spin the orb,
 pinch with both hands and spread them to zoom. MediaPipe finds the hands inside that window; the camera picture
@@ -40,7 +41,7 @@ def find_browser() -> str | None:
 
 def serve(hands: Path, port: int = PORT) -> ThreadingHTTPServer:
     """Serve the page's own files and the hand tracker's, and nothing else, to this PC."""
-    files = {"/": PAGE, **{f"/{n}": PAGE.with_name(n) for n in ("style.css", "orb.js")},
+    files = {"/": PAGE, **{f"/{n}": PAGE.with_name(n) for n in ("style.css", "nebula.css", "orb.js")},
              **{f"/hands/{n}": hands / n for n in (
                  "hand_landmarker.task", "vision_wasm_internal.js", "vision_wasm_internal.wasm",
                  "vision_wasm_nosimd_internal.js", "vision_wasm_nosimd_internal.wasm")}}

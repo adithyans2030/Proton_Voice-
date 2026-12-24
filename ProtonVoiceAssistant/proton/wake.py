@@ -1,6 +1,6 @@
 """Wake word detection. Two interchangeable detectors, both with detect(frame, speaking) -> WakeHit | None:
 
-  * WhisperWake ("Nebula" by default, "Omi" (the old name), or any name in config): the voice-activity detector
+  * WhisperWake (the names in config, e.g. "nebula, buddy, bud, fred"): the voice-activity detector
     finds each spoken snippet (<= 6 s); a tiny offline Whisper model (tiny.en, ~0.7 s) transcribes just that
     snippet, and match_wake() decides. Because the whole snippet is transcribed, "Nebula, what time is it?" works
     in one breath.
@@ -25,6 +25,8 @@ import numpy as np
 log = logging.getLogger("proton.wake")
 
 GREETING = r"(?:hey|hi|hiya|ok|okay|hello|yo)"
+# "Fred is coming over", "buddy was here": about someone, unless there's a pause ("Buddy, is it raining?")
+ABOUT_SOMEONE = re.compile(r"^\s+(?:is|was|are|were|has|had|does|did|will|would|can|could|should|and|or)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -37,11 +39,19 @@ class WakeName:
 WAKE_NAMES = {
     "omi": WakeName(r"(?:omi|omie|omee|ommy|oumi|omy|homi|oomi)", "Omi", True),     # "oh my" sounds the same
     "nebula": WakeName(r"(?:n[ae][bv]+y?[uoa]+l+(?:[ae]+|ah)r?|nebulae?)", "Nebula", False),
+    "buddy": WakeName(r"budd?(?:y|ie|ey)", "Buddy", True),       # people say "buddy" to each other too
+    "bud": WakeName(r"bud+", "Bud", True),
+    "fred": WakeName(r"fr?ed+(?:y|ie)?", "Fred", True),           # also "Fed"
 }
 
 
+def wake_names(phrase: str) -> list[WakeName]:
+    """The names in a wake phrase such as "nebula, buddy, bud"."""
+    return [wake_name(p) for p in phrase.split(",") if p.strip()] or [WAKE_NAMES["nebula"]]
+
+
 def wake_name(phrase: str) -> WakeName:
-    """The settings for a wake phrase; a name that isn't in WAKE_NAMES is matched as spelled."""
+    """The settings for one name; a name that isn't in WAKE_NAMES is matched as spelled."""
     key = phrase.strip().lower()
     if key in WAKE_NAMES:
         return WAKE_NAMES[key]
@@ -49,11 +59,10 @@ def wake_name(phrase: str) -> WakeName:
 
 
 @lru_cache(maxsize=8)
-def _patterns(phrase: str) -> tuple[re.Pattern, re.Pattern, bool]:
-    w = wake_name(phrase)
-    with_greeting = re.compile(rf"^\W*{GREETING}\W+{w.pattern}\b[\W_]*(?P<rest>.*)$", re.I | re.S)
-    bare = re.compile(rf"^\W*{w.pattern}\b[\W_]*(?P<rest>.*)$", re.I | re.S)
-    return with_greeting, bare, w.bare_needs_request
+def _patterns(phrase: str) -> list[tuple[re.Pattern, re.Pattern, bool]]:
+    return [(re.compile(rf"^\W*{GREETING}\W+{w.pattern}\b[\W_]*(?P<rest>.*)$", re.I | re.S),
+             re.compile(rf"^\W*(?P<name>{w.pattern})\b[\W_]*(?P<rest>.*)$", re.I | re.S), w.bare_needs_request)
+            for w in wake_names(phrase)]
 
 
 @dataclass
@@ -71,17 +80,21 @@ def _is_request(text: str) -> bool:
 
 def match_wake(transcript: str, phrase: str = "nebula") -> tuple[bool, str]:
     """(woke, the rest of the sentence) for a transcribed snippet."""
-    with_greeting, bare, needs_request = _patterns(phrase)
-    m = with_greeting.match(transcript.strip())
-    if m:
-        return True, m.group("rest").strip()
-    m = bare.match(transcript.strip())
-    if m:
-        rest = m.group("rest").strip()
-        if not needs_request:                 # "Nebula" or "Nebula, open Chrome"
-            return True, rest
-        if rest and _is_request(rest):        # "Omi, open Chrome" yes; "oh my, look at that" no
-            return True, rest
+    for with_greeting, bare, needs_request in _patterns(phrase):
+        m = with_greeting.match(transcript.strip())
+        if m:
+            return True, m.group("rest").strip()
+        # "Hey Nebula" on its own is sometimes heard as "A Nebula"
+        said = transcript.strip() if needs_request else re.sub(rf"^\W*a\s+(?=\S+\W*$)", "", transcript.strip(), flags=re.I)
+        m = bare.match(said)
+        if m:
+            rest = m.group("rest").strip()
+            if not needs_request:                 # "Nebula" or "Nebula, open Chrome"
+                return True, rest
+            if ABOUT_SOMEONE.match(transcript.strip()[m.end("name"):]):
+                continue
+            if rest and _is_request(rest):        # "Buddy, open Chrome" yes; "buddy, look at that" no
+                return True, rest
     return False, ""
 
 
@@ -109,7 +122,7 @@ class WhisperWake:
 
     def transcribe(self, pcm: np.ndarray) -> str:
         segments, _ = self.model.transcribe(pcm.astype(np.float32) / 32768.0, language="en", beam_size=1,
-                                            hotwords=wake_name(self.phrase).hotword, without_timestamps=True, condition_on_previous_text=False)
+                                            hotwords=", ".join(w.hotword for w in wake_names(self.phrase)), without_timestamps=True, condition_on_previous_text=False)
         return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
 
     def reset(self) -> None:

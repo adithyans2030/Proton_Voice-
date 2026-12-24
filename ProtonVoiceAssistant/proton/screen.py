@@ -4,7 +4,7 @@
 (scripts/compare_ocr.py measures both). If PaddleOCR isn't installed or fails, Windows OCR takes over.
 
 Only on request, only the active window (not every monitor), in memory: the picture is never saved, and only
-the recognised text is used. Nebula's own robot and speech bubble are blanked out first, because the bubble
+the recognised text is used. Nebula's own window is left out of the picture first, because its caption
 shows what you just said and would otherwise be "read" back.
 
 Measured on this laptop: a generated test image read perfectly in 0.17 s; a full 1920x1080 screen in 0.53 s.
@@ -41,6 +41,8 @@ class ScreenText:
 _user32 = ctypes.windll.user32
 _dwm = ctypes.windll.dwmapi
 GW_HWNDNEXT, DWMWA_EXTENDED_FRAME_BOUNDS = 2, 9
+WDA_EXCLUDEFROMCAPTURE = 0x11
+GWL_EXSTYLE, NOT_FOR_WORK = -20, 0x20 | 0x80 | 0x08000000   # click-through, tool and never-active windows (overlays)
 _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 
@@ -67,7 +69,8 @@ def _rect(hwnd) -> tuple[int, int, int, int] | None:
 
 def _usable(hwnd) -> bool:
     return bool(_user32.IsWindowVisible(hwnd)) and not _user32.IsIconic(hwnd) and bool(_title(hwnd)) \
-        and _pid(hwnd) != os.getpid() and _rect(hwnd) is not None
+        and _pid(hwnd) != os.getpid() and not _user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & NOT_FOR_WORK \
+        and _rect(hwnd) is not None
 
 
 def target_window():
@@ -82,14 +85,14 @@ def target_window():
     return None
 
 
-def _own_window_rects() -> list[tuple[int, int, int, int]]:
+def _own_windows() -> list[tuple[int, tuple[int, int, int, int]]]:
     rects, me = [], os.getpid()
 
     def visit(hwnd, _):
         if _pid(hwnd) == me and _user32.IsWindowVisible(hwnd):
             r = _rect(hwnd)
             if r:
-                rects.append(r)
+                rects.append((hwnd, r))
         return True
     _user32.EnumWindows(_ENUM(visit), 0)
     return rects
@@ -107,11 +110,20 @@ def _app_name(hwnd) -> str:
 
 def capture(hwnd):
     from PIL import ImageDraw, ImageGrab
-    box = _rect(hwnd)
-    img = ImageGrab.grab(bbox=box, all_screens=True)
+    box, own = _rect(hwnd), _own_windows()
+    unseen = [w for w, _ in own if _user32.SetWindowDisplayAffinity(w, WDA_EXCLUDEFROMCAPTURE)]
+    try:
+        if unseen:
+            _dwm.DwmFlush()                       # takes effect with the next picture Windows puts together
+            _dwm.DwmFlush()
+        img = ImageGrab.grab(bbox=box, all_screens=True)
+    finally:
+        for w in unseen:
+            _user32.SetWindowDisplayAffinity(w, 0)
     draw = ImageDraw.Draw(img)
-    for (l, t, r, b) in _own_window_rects():      # Nebula's robot and bubble: blank them out
-        draw.rectangle((l - box[0], t - box[1], r - box[0], b - box[1]), fill="white")
+    for w, (l, t, r, b) in own:
+        if w not in unseen:                       # couldn't look through this one: blank it out
+            draw.rectangle((l - box[0], t - box[1], r - box[0], b - box[1]), fill="white")
     return img
 
 

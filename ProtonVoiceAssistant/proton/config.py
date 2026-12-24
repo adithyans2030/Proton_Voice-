@@ -20,8 +20,8 @@ address = ""                 # how Nebula addresses you now and then, e.g. "sir"
 greet_on_start = true        # say a short greeting when Nebula starts
 voice = "piper:en_US-lessac-medium"   # natural offline voice; or a Windows voice: David, Zira or Hazel
 speech_rate = 1              # -10 (slow) .. 10 (fast)
-follow_up_seconds = 0        # >0: after answering, keep listening this long without the wake word
-                             # (like Alexa's Follow-Up Mode; off by default so room chatter isn't acted on)
+follow_up_seconds = 15       # after an answer, keep listening this long, so you don't have to say the name again;
+                             # speech that doesn't sound like a request is ignored. 0 = always say the name
 city = "Bangalore"           # default place for the weather
 
 [memory]
@@ -29,8 +29,12 @@ learn = true                 # learn lasting facts about you from conversations 
 keep_conversations_days = 90 # conversation history older than this is deleted; facts stay until you say "forget"
 
 [wake_word]
-phrase = "nebula"            # "nebula" (say "Nebula ..." or "Hey Nebula ..."), "omi" (the old name), or "hey_jarvis"
+phrase = "nebula, buddy, bud, fred"   # the names it answers to: "Hey Buddy", "Nebula, what time is it?"
+                             # any name works; "hey_jarvis" (on its own) uses a model made for it
 threshold = 0.5              # hey_jarvis only: 0..1; raise it if it wakes by itself, lower it if it misses you
+
+[window]
+ui = "hologram"              # what you see: "hologram", or "robot" (the old one)
 
 [screen]
 ocr = "paddle"               # reads text on screen and camera: "paddle" (more accurate) or "windows" (faster)
@@ -80,6 +84,7 @@ class Settings:
     city: str = "Bangalore"
     wake_threshold: float = 0.5
     wake_phrase: str = "nebula"
+    ui: str = "hologram"
     mic_device: str = ""
     ocr: str = "paddle"
     llm_model: str = "qwen2.5:3b"
@@ -99,7 +104,7 @@ class Settings:
     @property
     def wake_words(self) -> str:
         """What to tell people to say, e.g. "Hey Nebula"."""
-        p = self.wake_phrase.strip().lower().replace("_", " ")
+        p = self.wake_phrase.split(",")[0].strip().lower().replace("_", " ")
         if p in ("hey jarvis", "jarvis"):
             return "Hey Jarvis"
         return "Hey " + p.title()
@@ -152,6 +157,7 @@ def load_settings(home: Path | None = None) -> Settings:
     settings.wake_threshold = float(raw.get("wake_word", {}).get("threshold", settings.wake_threshold))
     settings.wake_phrase = str(raw.get("wake_word", {}).get("phrase", settings.wake_phrase)).strip() or "nebula"
     settings.mic_device = str(raw.get("microphone", {}).get("device", ""))
+    settings.ui = str(raw.get("window", {}).get("ui", settings.ui)).strip().lower()
     settings.ocr = str(raw.get("screen", {}).get("ocr", settings.ocr)).strip().lower()
     llm = raw.get("llm", {})
     settings.llm_model = str(llm.get("model", settings.llm_model))

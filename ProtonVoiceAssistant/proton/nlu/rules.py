@@ -95,7 +95,11 @@ def _repeat(m, t):
     return Intent("repeat")
 
 
-@rule(r"^(?:help|what can you do|what are your skills|what do you do|how can you help(?: me)?)$")
+@rule(r"^(?:help|what can you do|what are your skills|what do you do|how can you help(?: me)?)$",
+      r"^what(?: all| else)?(?: things)? do$",                       # "what can you do" without the politeness
+      r"^(?:what|which)(?: are)?(?: all)?(?: the| your)?(?: \w+)? (?:features|abilities|skills|functions)"
+      r"(?: do you have| have you got| you have)?$",
+      r"^(?:list|show|tell me)(?: me)?(?: all)?(?: of)? your (?:features|abilities|skills|functions|commands)$")
 def _help(m, t):
     return Intent("help")
 
@@ -114,9 +118,59 @@ def _ui_hologram(m, t):
     return Intent("ui.hologram")
 
 
-@rule(r"^(?:exit|leave|close|hide|stop|turn off|deactivate)" + _HOLOGRAM + r"$", r"^hologram off$")
+@rule(r"^(?:exit|leave|close|closed|clothes|toasts?|hide|stop|turn off|deactivate)" + _HOLOGRAM + r"$", r"^hologram off$")
 def _ui_hologram_off(m, t):
     return Intent("ui.hologram_off")
+
+
+# What the hologram can do, by voice (the same as its buttons, keys and hand gestures).
+_ORB = r"(?:(?:the|your|my) )?(?:hologram|orb|view|sphere|globe)"
+_GESTURES = r"(?:(?:the|my|your) )?(?:hand (?:gestures?|tracking|controls?)|gestures?|gesture (?:mode|controls?))"
+
+
+@rule(r"^zoom (?P<z>in|out)(?: (?:on|of|to))?(?: " + _ORB + r")?(?: (?:a (?:bit|little)(?: more)?|more|again|further))?$",
+      r"^make " + _ORB + r" (?P<z2>bigger|larger|smaller)$")
+def _holo_zoom(m, t):
+    return Intent("ui.holo", {"action": "out" if "out" in (m[1] or "") or "smaller" in t else "in"})
+
+
+@rule(r"^(?:spin|rotate)(?: (?:it|" + _ORB + r"))?(?: (?:a?round|again))?(?: to)?(?: the)?(?: (?:left|right))?$",
+      r"^turn " + _ORB + r"(?: (?:a?round|to))?(?: the)?(?: (?:left|right))?$")
+def _holo_spin(m, t):
+    side = re.search(r"\b(?:left|right)$", t)
+    return Intent("ui.holo", {"action": f"spin_{side[0]}" if side else "spin"})
+
+
+@rule(r"^stop (?:the )?(?:spinning|rotating|turning)(?: (?:it|" + _ORB + r"))?$")
+def _holo_still(m, t):
+    return Intent("ui.holo", {"action": "spin_stop"})
+
+
+@rule(r"^(?:reset|cent(?:er|re)) (?:" + _ORB + r"|the zoom)(?: view)?$")
+def _holo_reset(m, t):
+    return Intent("ui.holo", {"action": "reset"})
+
+
+@rule(r"^(?:turn|switch) (?P<a>on|off) " + _GESTURES + r"$", r"^(?:turn |switch )?" + _GESTURES + r" (?P<b>on|off)$",
+      r"^(?P<on>enable|start|activate|use|open)?(?: )?" + _GESTURES + r"$",
+      r"^(?P<off>disable|stop|deactivate|close|exit) " + _GESTURES + r"$",
+      r"^(?:let me )?(?P<hands>control|move|use) (?:it|" + _ORB + r") with my hands?$")
+def _holo_gestures(m, t):
+    g = m.groupdict()
+    off = g.get("off") or "off" in (g.get("a"), g.get("b"))
+    return Intent("ui.holo", {"action": "gestures_off" if off else "gestures_on"})
+
+
+@rule(r"^(?:be|make (?:yourself|the hologram)|(?:show )?the hologram(?: in)?) full ?screen$",
+      r"^(?:go|make (?:it|yourself)|be|get) (?:big|bigger|large|larger)$", r"^expand(?: yourself| the hologram)?$")
+def _ui_large(m, t):
+    return Intent("ui.console")
+
+
+@rule(r"^(?:go|make (?:it|yourself)|be|get) (?:small|smaller|tiny)$",
+      r"^(?:go )?back to (?:the|your) corner$")
+def _ui_small(m, t):
+    return Intent("ui.compact")
 
 
 # Switch the desktop robot between its small floating view and the full console ("space") view.

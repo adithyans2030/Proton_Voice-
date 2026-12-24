@@ -12,6 +12,7 @@ from datetime import date, datetime, time, timedelta
 _FILLERS = [
     r"^(?:hey|hi|ok|okay|hello) (?:omi|omie|omee|ommy|oumi|omy)\b", r"^(?:omi|omie|omee|ommy|oumi)\b",
     r"^(?:(?:hey|hi|ok|okay|hello) )?(?:n[ae][bv]+y?[uoa]+l+(?:[ae]+|ah)r?|nebulae?)\b",
+    r"^(?:hey|hi|ok|okay|hello|yo) (?:budd?(?:y|ie|ey)|bud+|fr?ed+)\b", r"^(?:buddy|bud)\b(?= \w)",
     r"\bhey jarvis\b", r"\bok(?:ay)? jarvis\b", r"\bjarvis\b",
     r"^(?:um+|uh+|so|okay|ok|hey|well)\b",
     r"\b(?:can|could|would|will) you(?: please)?\b", r"\bplease\b", r"\bkindly\b",
@@ -24,6 +25,7 @@ def normalize(text: str) -> str:
     """Lower-case, unify a.m./p.m. and percentages, drop punctuation, fillers and politeness."""
     t = text.lower().strip()
     t = t.replace("’", "'")
+    t = re.sub(r",\s*(?:nebula|buddy|bud)\W*$", "", t)                  # "what time is it, buddy?"
     t = re.sub(r"\ba\.?\s?m\b\.?", "am", t)
     t = re.sub(r"\bp\.?\s?m\b\.?", "pm", t)
     t = re.sub(r"(\d)\s*%", r"\1 percent", t)

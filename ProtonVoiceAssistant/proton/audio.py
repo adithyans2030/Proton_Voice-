@@ -185,7 +185,7 @@ class Endpointer:
                  threshold: float = 0.5, min_speech: float = 0.16):
         self.start_timeout, self.end_silence, self.max_length = start_timeout, end_silence, max_length
         self.threshold, self.min_speech = threshold, min_speech
-        self.elapsed = self.speech = self.silence = 0.0
+        self.elapsed = self.speech = self.silence = self.talking = 0.0
         self.started = False
 
     def feed(self, prob: float) -> str:
@@ -202,7 +202,8 @@ class Endpointer:
                 self.speech = 0.0
         if not self.started:
             return "timeout" if self.elapsed >= self.start_timeout else "waiting"
-        if self.silence >= self.end_silence or self.elapsed >= self.max_length:
+        self.talking += FRAME_SECONDS
+        if self.silence >= self.end_silence or self.talking >= self.max_length:
             return "done"
         return "speaking"
 
@@ -215,6 +216,8 @@ HALLUCINATIONS = {"", "you", "thank you", "thanks for watching", "thank you for 
 
 
 class Transcriber:
+    dropped = ""           # what the last transcribe() threw away as probably just noise
+
     def __init__(self, models_dir: Path, model: str = "whisper-base.en", threads: int = 4):
         from faster_whisper import WhisperModel
         path = models_dir / model
@@ -232,7 +235,8 @@ class Transcriber:
         segments, _ = self.model.transcribe(audio, language="en", beam_size=3, vad_filter=False,
                                             condition_on_previous_text=False, without_timestamps=True)
         text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
-        if text.lower().strip(" .!?,") in HALLUCINATIONS:
+        self.dropped = text.lower().strip(" .!?,") if text.lower().strip(" .!?,") in HALLUCINATIONS else ""
+        if self.dropped or not text:
             return ""
         return text
 

@@ -130,6 +130,7 @@ class Clock:
 @pytest.fixture
 def env(tmp_path):
     settings = load_settings(tmp_path)
+    settings.follow_up_seconds = 0      # tests/test_conversation.py turns the conversation on
     settings.persona = "plain"      # exact wording in tests; the butler manner has its own tests
     clock = Clock(NOW)
     fired = []

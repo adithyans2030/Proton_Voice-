@@ -35,6 +35,17 @@ def _your(command: str) -> str:
     return " ".join({"my": "your", "me": "you", "i": "you", "mine": "yours"}.get(w, w) for w in command.split())
 
 
+# In a conversation (listening without the name), these count as talking to Nebula even if no rule knows them.
+REQUEST = re.compile(r"^(?:tell|write|make|create|draft|show|find|search|look|read|open|close|play|pause|put|add|set|"
+                     r"turn|switch|start|send|email|call|give|get|check|explain|describe|summari[sz]e|translate|"
+                     r"calculate|convert|compare|suggest|recommend|help|teach|remember|forget|remind|save|delete|remove|"
+                     r"change|move|copy|type|click|go|let's|lets|sing|define|spell|count|list|plan|book|order|"
+                     r"i want|i need|i'd like|i would like)\b")
+POLITE = re.compile(r"\b(?:please|(?:can|could|would|will) you)\b", re.I)
+# After these the conversation is over: you said so, or music and videos would be "heard" as requests.
+ENDS_CONVERSATION = {"thanks", "cancel", "stop", "music.play", "media.playpause", "media.next", "media.previous",
+                     "search.youtube", "narrate.clipboard", "power.lock", "power.sleep", "power.logoff",
+                     "power.shutdown", "power.restart"}
 CHAT_MEMORY_TURNS = 6
 PENDING_SECONDS = 30         # a question Proton asked expires after this long
 CHAT_CONTEXT_SECONDS = 120   # a follow-up within this long after a chat answer continues the chat
@@ -98,6 +109,29 @@ class Dialog:
         if self._last_intent not in CONTROL and not followup.looks_like_follow_up(text):
             self._prev_text = text                # what "no, I meant ..." will refer to
         return reply
+
+    # ── conversation without the wake word ────────────────────────────────────
+
+    def meant_for_me(self, raw: str) -> bool:
+        """Heard while waiting for a follow-up, without the name: a request, or people talking in the room?"""
+        text = normalize(raw)
+        if not text:
+            return False
+        if self.pending is not None:
+            return True
+        intent = rules.parse(text)
+        if intent is not None:
+            return intent.name not in ("yes", "no", "greet")      # "yeah", "okay": nothing was asked
+        if rules.looks_like_question(text) or REQUEST.search(text) or POLITE.search(raw):
+            return True
+        if len(text.split()) <= 8:                                # "and tomorrow?", "make it 15", "tell me more"
+            chatting = self.clock() - self.last_chat_at < CHAT_CONTEXT_SECONDS
+            if (self._last_cmd is not None and followup.looks_like_follow_up(text)) or (chatting and FOLLOW_UP.search(text)):
+                return True
+        return self._shortcut_for(text) is not None
+
+    def conversation_over(self) -> bool:
+        return self._last_intent in ENDS_CONVERSATION
 
     # ── memory ────────────────────────────────────────────────────────────────
 

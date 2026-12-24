@@ -275,9 +275,20 @@ class VoiceApp:
                 pass
 
 
-def run_desktop(settings: Settings) -> None:
+def make_window(settings: Settings):
+    """The hologram, or the robot if you chose it (or this PC can't show the hologram)."""
+    if settings.ui != "robot":
+        from ui.hologram_window import HologramUI, available
+        if available():
+            settings.ui = "hologram"
+            return HologramUI(settings.home, settings.models_dir / "hands")
+        settings.ui = "robot"
     from ui.overlay import ProtonOverlay
-    overlay = ProtonOverlay()
+    return ProtonOverlay()
+
+
+def run_desktop(settings: Settings) -> None:
+    overlay = make_window(settings)
     overlay.wake_words = settings.wake_words
     app = VoiceApp(settings, ui=overlay)
     overlay.pause_callback, overlay.resume_callback = app.pause, app.resume
@@ -305,8 +316,8 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
     p = argparse.ArgumentParser(prog="proton", description="Nebula, a local voice assistant. Say 'Hey Nebula'.")
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("run", help="start with the desktop robot (default)")
-    sub.add_parser("headless", help="start without the robot; status in the console")
+    sub.add_parser("run", help="start with its window (default)")
+    sub.add_parser("headless", help="start without a window; status in the console")
     t = sub.add_parser("text", help="type to Nebula instead of speaking (for testing)")
     t.add_argument("--speak", action="store_true", help="also speak the replies")
     sim = sub.add_parser("simulate", help="run the whole voice pipeline on a 16 kHz mono WAV file")

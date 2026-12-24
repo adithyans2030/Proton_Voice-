@@ -5,17 +5,21 @@
 <title>Nebula</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="nebula.css">
 </head>
 <body>
 <div id="orb" class="orb-root"></div>
 <div class="overlay-vignette"></div>
 <div class="overlay-grain"></div>
 <div class="overlay-scanlines"></div>
-<div class="hud hud-title">N.E.B.U.L.A.</div>
+<div class="ring"></div>
+<div class="hud hud-title pywebview-drag-region">N.E.B.U.L.A.</div>
+<div id="log" class="hud log"></div>
+<div class="hud talk"><div id="caption" class="caption"></div><div id="state" class="state"></div></div>
 <div class="hud hud-hint">
   <div><span class="key">DRAG</span> spin&nbsp;&nbsp; <span class="key">SCROLL</span> zoom</div>
   <div id="hint-hands" hidden><span class="key">PINCH + MOVE</span> spin&nbsp;&nbsp; <span class="key">PINCH BOTH HANDS ± SPREAD</span> zoom</div>
-  <div id="hint-keys"><span class="key">G</span> hand gestures&nbsp;&nbsp; <span class="key">R</span> reset&nbsp;&nbsp; <span class="key">+/−</span> zoom&nbsp;&nbsp; <span class="key">ESC</span> close</div>
+  <div id="hint-keys"><span class="key">G</span> hand gestures&nbsp;&nbsp; <span class="key">R</span> reset&nbsp;&nbsp; <span class="key">+/−</span> zoom&nbsp;&nbsp; <span class="key">ESC</span> <span id="esc">close</span></div>
 </div>
 <div class="hud hud-controls">
   <div id="camera" class="camera-panel">
@@ -31,6 +35,12 @@
     <button type="button" class="hud-btn" data-action="in" aria-label="Zoom in">+</button>
     <button type="button" class="hud-btn" data-action="out" aria-label="Zoom out">−</button>
     <button type="button" class="hud-btn" data-action="reset">RESET</button>
+    <button type="button" class="hud-btn" data-action="spin">SPIN</button>
+  </div>
+  <div class="hud-row own-window">
+    <button type="button" id="pause" class="hud-btn" data-action="pause" aria-pressed="false">PAUSE</button>
+    <button type="button" id="size" class="hud-btn" data-action="size">EXPAND</button>
+    <button type="button" class="hud-btn" data-action="exit">EXIT</button>
   </div>
 </div>
 <script src="orb.js"></script>

@@ -23,7 +23,8 @@ class Reply:
     pending: Pending | None = None
     action: str | None = None                   # "sleep" (mic off) | "stop" (silence speech and alarms)
                                                 # | "console" / "compact" (switch the robot window's view)
-                                                # | "hologram" / "hologram_off" (the orb window)
+                                                # | "hologram" / "hologram_off" (the orb: full screen / small)
+                                                # | "holo.<in, out, spin, reset, gestures_on, ...>"
     kind: str = "skill"                         # "chat" when the LLM answered
 
     @property

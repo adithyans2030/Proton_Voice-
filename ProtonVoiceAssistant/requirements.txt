@@ -12,6 +12,7 @@ comtypes==1.5.0              # Windows SAPI voices (text-to-speech) and audio en
 # PC control
 pycaw==20260927              # volume
 screen_brightness_control==0.27.2
+pywebview==6.2.1             # the hologram window (uses Windows' own WebView2)
 PyGetWindow==0.0.9           # active window, polite window closing
 pyperclip==1.11.0            # clipboard
 pillow==13.0.0               # screenshots
