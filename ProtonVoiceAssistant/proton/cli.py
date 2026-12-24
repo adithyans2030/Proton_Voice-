@@ -14,13 +14,13 @@ def _print_reply(reply, speaker=None) -> str:
         parts = []
         for s in reply.sentences:
             parts.append(s)
-            print("Omi:", s, flush=True)
+            print("Nebula:", s, flush=True)
             if speaker:
                 speaker.say(s)
         text = " ".join(parts)
     else:
         text = reply.text
-        print("Omi:", text or "(no spoken reply)" + (f" [{reply.action}]" if reply.action else ""), flush=True)
+        print("Nebula:", text or "(no spoken reply)" + (f" [{reply.action}]" if reply.action else ""), flush=True)
         if speaker:
             speaker.say(text)
     if speaker:
@@ -40,7 +40,7 @@ def text_loop(settings: Settings, speak: bool = False) -> int:
     if speak:
         from proton.tts import make_speaker
         speaker = make_speaker(settings.voice, settings.models_dir, settings.speech_rate)
-    print("Type what you would say after 'Hey Omi'. Empty line or Ctrl+C to quit.")
+    print(f"Type what you would say after '{settings.wake_words}'. Empty line or Ctrl+C to quit.")
     try:
         while True:
             line = input("You: ").strip()
@@ -105,7 +105,7 @@ def mic_test(settings: Settings, seconds: float = 20) -> int:
     from proton.audio import VAD, Mic
     wake, vad = build_wake(settings, VAD), VAD(settings.models_dir)
     mic = Mic(settings.mic_device)
-    print(f"Microphone: {mic.device_name}. Say 'Hey Omi' (or 'Hey Omi, what time is it?') a few times. "
+    print(f"Microphone: {mic.device_name}. Say '{settings.wake_words}' (or '{settings.wake_words}, what time is it?') a few times. "
           f"({seconds:.0f} s)")
     end = time.monotonic() + seconds
     wakes = 0
@@ -122,7 +122,7 @@ def mic_test(settings: Settings, seconds: float = 20) -> int:
     mic.close()
     print(f"\n{wakes} wake-up(s) detected.")
     if not wakes:
-        print("The wake word wasn't detected: speak a little closer and say 'Hey Omi' clearly.")
+        print(f"The wake word wasn't detected: speak a little closer and say '{settings.wake_words}' clearly.")
     return 0
 
 

@@ -1,5 +1,5 @@
 """
-Omi desktop overlay: a chibi armoured-robot mascot (red and gold armour, glowing visor and chest core).
+Nebula desktop overlay: a chibi armoured-robot mascot (red and gold armour, glowing visor and chest core).
 
 Two views of the same robot:
   compact  a small floating robot. The background is see-through, there's no title bar and it stays on top.
@@ -8,7 +8,7 @@ Two views of the same robot:
            panel shows the clock, CPU/RAM use, status, an activity log and buttons.
 
 Switch views: click the robot, then press Enter or Space (Esc goes back to compact). You can also
-double-click it, use the right-click menu, or say "Hey Omi, enter space" / "exit space".
+double-click it, use the right-click menu, or say "Hey Nebula, enter space" / "exit space".
 
 States: idle (hovers on boot thrusters, blinks), listening (raises a glowing palm), thinking (amber visor
 scan), speaking (eyes and chest core pulse, gestures), sleeping (lands, lights off).
@@ -95,7 +95,7 @@ class ProtonOverlay:
     def __init__(self):
         _dpi_aware()
         self.root = tk.Tk()
-        self.root.title("Omi")
+        self.root.title("Nebula")
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.configure(bg=TRANSPARENT)
@@ -156,6 +156,7 @@ class ProtonOverlay:
         self._drag_x = self._drag_y = 0
         self._dragging = False
 
+        self.wake_words = "Hey Nebula"             # shown in the console; the app sets it from the config
         self.pause_callback = None
         self.resume_callback = None
         self.exit_callback = None
@@ -461,7 +462,7 @@ class ProtonOverlay:
             # Keep the status display fixed while the robot hovers.
             x = self.width / 2
             y = 51 * self.k
-            c.create_text(x, y, text="O M I", fill=bright,
+            c.create_text(x, y, text="N E B U L A", fill=bright,
                           font=("Segoe UI", max(8, round(9 * self.k)), "bold"))
             label = {STATE_IDLE: "ONLINE", STATE_LISTENING: "LISTENING",
                      STATE_THINKING: "PROCESSING", STATE_SPEAKING: "SPEAKING",
@@ -633,8 +634,8 @@ class ProtonOverlay:
         c.create_rectangle(*self.C(4, 4, 996, 596), outline=FRAME_HI, width=max(1, round(self.cs)))
         c.create_line(*self.C(4, 34, 996, 34), fill=FRAME)
         c.create_polygon(*self.C(14, 13, 24, 19, 14, 25), fill=HUD, outline="")
-        c.create_text(*self.C(32, 19), text="OMI", anchor="w", fill=HUD_HOT, font=self.F(15, True))
-        c.create_text(*self.C(72, 19), text="//  LOCAL VOICE INTERFACE  ·  CONSOLE VIEW", anchor="w", fill=MUTED,
+        c.create_text(*self.C(32, 19), text="NEBULA", anchor="w", fill=HUD_HOT, font=self.F(15, True))
+        c.create_text(*self.C(100, 19), text="//  LOCAL VOICE INTERFACE  ·  CONSOLE VIEW", anchor="w", fill=MUTED,
                       font=self.F(11))
         # the HUD area
         self._box(c, 14, 42, 662, 586)
@@ -672,13 +673,13 @@ class ProtonOverlay:
         hexagon = [v for i in range(6) for v in self.C(hx + hr * math.cos(math.radians(60 * i + 30)),
                                                         hy + hr * math.sin(math.radians(60 * i + 30)))]
         c.create_polygon(hexagon, fill="#1c0609", outline=HUD, width=max(1, round(1.3 * self.cs)))
-        c.create_text(*self.C(742, 152), text="O M I", anchor="w", fill=INK, font=self.F(22, True))
+        c.create_text(*self.C(742, 152), text="N E B U L A", anchor="w", fill=INK, font=self.F(22, True))
         c.create_text(*self.C(742, 176), text="Personal assistant  ·  runs on this PC", anchor="w", fill=MUTED,
                       font=self.F(11, mono=False))
         c.create_line(*self.C(690, 192, 972, 192), fill=FAINT)
         c.create_text(*self.C(690, 208), text="STATUS", anchor="w", fill=MUTED, font=self.F(10))
-        c.create_text(*self.C(860, 208), text="WAKE", anchor="w", fill=MUTED, font=self.F(10))
-        c.create_text(*self.C(900, 208), text="“HEY OMI”", anchor="w", fill=INK, font=self.F(10))
+        c.create_text(*self.C(842, 208), text="WAKE", anchor="w", fill=MUTED, font=self.F(10))
+        c.create_text(*self.C(878, 208), text=f"“{self.wake_words.upper()}”", anchor="w", fill=INK, font=self.F(10))
 
     def _console_rings(self, c, t):
         s = self._state
@@ -816,13 +817,13 @@ class ProtonOverlay:
             if top < LOG_TOP:
                 c.delete(item)
                 break
-            tag = "YOU" if who == "you" else "OMI"
+            tag = "YOU" if who == "you" else "NEB"
             c.create_text(*self.C(690, top + 1), text=stamp, anchor="nw", fill=MUTED, font=self.F(9))
             c.create_text(*self.C(690, top + 13), text=tag, anchor="nw",
                           fill=AMBER if who == "you" else HUD, font=self.F(9, True))
             y = top - 9
         if not self._log:
-            c.create_text(*self.C(831, (LOG_TOP + LOG_BOTTOM) / 2), text="Say “Hey Omi” to begin.", fill=MUTED,
+            c.create_text(*self.C(831, (LOG_TOP + LOG_BOTTOM) / 2), text=f"Say “{self.wake_words}” to begin.", fill=MUTED,
                           font=self.F(12, mono=False))
 
     # ── Mouse / keys / menu ──────────────────────────────────────────────────

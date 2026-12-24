@@ -1,7 +1,7 @@
 """Seeing the screen: capture the active window and read its text with Windows' built-in OCR.
 
 Only on request, only the active window (not every monitor), in memory: the picture is never saved, and only
-the recognised text is used. Omi's own robot and speech bubble are blanked out first, because the bubble
+the recognised text is used. Nebula's own robot and speech bubble are blanked out first, because the bubble
 shows what you just said and would otherwise be "read" back.
 
 Measured on this laptop: a generated test image read perfectly in 0.17 s; a full 1920x1080 screen in 0.53 s.
@@ -68,7 +68,7 @@ def _usable(hwnd) -> bool:
 
 
 def target_window():
-    """The window you are working in: the foreground one, or the next one down if Omi itself has focus."""
+    """The window you are working in: the foreground one, or the next one down if Nebula itself has focus."""
     hwnd = _user32.GetForegroundWindow()
     for _ in range(200):
         if not hwnd:
@@ -107,7 +107,7 @@ def capture(hwnd):
     box = _rect(hwnd)
     img = ImageGrab.grab(bbox=box, all_screens=True)
     draw = ImageDraw.Draw(img)
-    for (l, t, r, b) in _own_window_rects():      # Omi's robot and bubble: blank them out
+    for (l, t, r, b) in _own_window_rects():      # Nebula's robot and bubble: blank them out
         draw.rectangle((l - box[0], t - box[1], r - box[0], b - box[1]), fill="white")
     return img
 

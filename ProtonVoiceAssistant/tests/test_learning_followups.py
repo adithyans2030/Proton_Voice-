@@ -1,4 +1,4 @@
-"""Omi gets smarter as you use it (shortcuts, corrections) and follows a conversation (follow-ups)."""
+"""Nebula gets smarter as you use it (shortcuts, corrections) and follows a conversation (follow-ups)."""
 from datetime import datetime, timedelta
 
 import pytest

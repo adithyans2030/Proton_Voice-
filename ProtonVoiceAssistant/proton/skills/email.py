@@ -119,7 +119,7 @@ class Mail:
             smtp.send_message(msg)
 
 
-NOT_SET_UP = ("Email isn't set up yet. Put your address in Omi's config file, then run "
+NOT_SET_UP = ("Email isn't set up yet. Put your address in Nebula's config file, then run "
               "python dash m proton set-email-password.")
 
 

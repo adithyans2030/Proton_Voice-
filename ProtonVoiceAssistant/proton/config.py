@@ -11,13 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG = """\
-# Omi settings. Restart Omi after editing.
+# Nebula settings. Restart Nebula after editing.
 
 [assistant]
 user_name = "Adi"            # your name (used in documents, and by chat if address is empty)
 persona = "butler"           # "butler": composed, courteous, dry wit; "plain": just the facts
-address = ""                 # how Omi addresses you now and then, e.g. "sir", "ma'am", your name; empty = no title
-greet_on_start = true        # say a short greeting when Omi starts
+address = ""                 # how Nebula addresses you now and then, e.g. "sir", "ma'am", your name; empty = no title
+greet_on_start = true        # say a short greeting when Nebula starts
 voice = "piper:en_US-lessac-medium"   # natural offline voice; or a Windows voice: David, Zira or Hazel
 speech_rate = 1              # -10 (slow) .. 10 (fast)
 follow_up_seconds = 0        # >0: after answering, keep listening this long without the wake word
@@ -29,7 +29,7 @@ learn = true                 # learn lasting facts about you from conversations 
 keep_conversations_days = 90 # conversation history older than this is deleted; facts stay until you say "forget"
 
 [wake_word]
-phrase = "omi"               # "omi" (say "Hey Omi ..." or "Omi, <request>") or "hey_jarvis"
+phrase = "nebula"            # "nebula" (say "Nebula ..." or "Hey Nebula ..."), "omi" (the old name), or "hey_jarvis"
 threshold = 0.5              # hey_jarvis only: 0..1; raise it if it wakes by itself, lower it if it misses you
 
 [microphone]
@@ -76,7 +76,7 @@ class Settings:
     follow_up_seconds: float = 0.0
     city: str = "Bangalore"
     wake_threshold: float = 0.5
-    wake_phrase: str = "omi"
+    wake_phrase: str = "nebula"
     mic_device: str = ""
     llm_model: str = "qwen2.5:3b"
     llm_url: str = "http://127.0.0.1:11434"
@@ -91,6 +91,14 @@ class Settings:
     contacts: dict[str, str] = field(default_factory=dict)
     devices: dict[str, dict[str, str]] = field(default_factory=dict)
     app_aliases: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def wake_words(self) -> str:
+        """What to tell people to say, e.g. "Hey Nebula"."""
+        p = self.wake_phrase.strip().lower().replace("_", " ")
+        if p in ("hey jarvis", "jarvis"):
+            return "Hey Jarvis"
+        return "Hey " + p.title()
 
     @property
     def models_dir(self) -> Path:
@@ -138,7 +146,7 @@ def load_settings(home: Path | None = None) -> Settings:
     settings.follow_up_seconds = float(a.get("follow_up_seconds", settings.follow_up_seconds))
     settings.city = str(a.get("city", settings.city))
     settings.wake_threshold = float(raw.get("wake_word", {}).get("threshold", settings.wake_threshold))
-    settings.wake_phrase = str(raw.get("wake_word", {}).get("phrase", settings.wake_phrase)).strip() or "omi"
+    settings.wake_phrase = str(raw.get("wake_word", {}).get("phrase", settings.wake_phrase)).strip() or "nebula"
     settings.mic_device = str(raw.get("microphone", {}).get("device", ""))
     llm = raw.get("llm", {})
     settings.llm_model = str(llm.get("model", settings.llm_model))

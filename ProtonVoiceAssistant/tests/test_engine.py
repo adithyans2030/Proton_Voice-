@@ -25,7 +25,7 @@ class FakeWake:
     def detect(self, f, speaking=False):
         if f[0] == WAKE:
             return WakeHit(0.95)
-        if f[0] == ONE_BREATH:                       # "Omi, what time is it?" said in one go
+        if f[0] == ONE_BREATH:                       # "Nebula, what time is it?" said in one go
             return WakeHit(1.0, "what time is it")
         return None
     def reset(self): pass
@@ -123,7 +123,7 @@ def test_barge_in_stops_speech(make):
     eng.run(frames((WAKE, 1), (SPEECH, 8), (QUIET, 12)))
     assert wait_for(lambda: eng.state == SPEAKING)
     stops = eng.speaker.stops
-    eng.run(frames((WAKE, 1)))                           # "Hey Omi" while it is talking
+    eng.run(frames((WAKE, 1)))                           # "Hey Nebula" while it is talking
     assert eng.state == LISTENING and eng.speaker.stops > stops
 
 

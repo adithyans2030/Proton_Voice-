@@ -1,4 +1,4 @@
-"""The "Omi" wake word, the rewrite retry, and the voice selection."""
+"""The wake words ("Nebula", and "Omi" the old name), the rewrite retry, and the voice selection."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -25,14 +25,39 @@ from proton.wake import WhisperWake, match_wake
     ("Hey Tommy, come here.", False, ""),
     ("Amy called me this morning.", False, ""),
 ])
-def test_match_wake(heard, woke, rest):
-    assert match_wake(heard) == (woke, rest)
+def test_match_wake_omi(heard, woke, rest):
+    assert match_wake(heard, "omi") == (woke, rest)
+
+
+@pytest.mark.parametrize("heard,woke,rest", [
+    ("Hey Nebula, what time is it?", True, "what time is it?"),
+    ("Nebula, open Chrome.", True, "open Chrome."),
+    ("Nebula.", True, ""),                              # the name alone wakes it: nothing sounds like it
+    ("Nebular, set a timer for 5 minutes.", True, "set a timer for 5 minutes."),
+    ("Okay nebulla what's the weather", True, "what's the weather"),
+    ("I saw a nebula through the telescope.", False, ""),
+    ("Hey Omi, what time is it?", False, ""),
+    ("Never mind.", False, ""),
+])
+def test_match_wake_nebula(heard, woke, rest):
+    assert match_wake(heard, "nebula") == (woke, rest)
+
+
+def test_custom_wake_name_and_hint():
+    from proton.config import Settings
+    assert match_wake("Hey Orion, open Chrome", "orion") == (True, "open Chrome")
+    assert Settings(home=None, wake_phrase="nebula").wake_words == "Hey Nebula"
+    assert Settings(home=None, wake_phrase="hey_jarvis").wake_words == "Hey Jarvis"
+    assert Settings(home=None).wake_words == "Hey Nebula"
+    assert Settings(home=None, wake_phrase="omi").wake_words == "Hey Omi"
 
 
 def test_wake_words_are_stripped_from_commands():
     assert normalize("Hey Omi, set a timer for 5 minutes") == "set a timer for 5 minutes"
     assert normalize("Omi, what time is it?") == "what time is it"
     assert normalize("Okay Omi open chrome") == "open chrome"
+    assert normalize("Hey Nebula, set a timer for 5 minutes") == "set a timer for 5 minutes"
+    assert normalize("Nebula what is a nebula") == "what is a nebula"
 
 
 class FakeVAD:
@@ -61,16 +86,16 @@ def feed(w, spec):
 
 
 def test_whisper_wake_snippets():
-    w = make_wake("Hey Omi, what time is it?")
+    w = make_wake("Hey Nebula, what time is it?")
     hits = feed(w, [(0, 10), (1, 20), (0, 8)])
     assert len(hits) == 1 and hits[0].command == "what time is it?"
     assert w.heard_audio == [1280 * (4 + 20 + 6 - 2)]        # pre-roll + speech + the quiet that ended it
     w = make_wake("Oh my god")
     assert feed(w, [(1, 20), (0, 8)]) == []                  # transcribed, but not a wake word
-    w = make_wake("Hey Omi, set a timer and then do lots of other things")
+    w = make_wake("Hey Nebula, set a timer and then do lots of other things")
     hits = feed(w, [(1, 90), (0, 8)])                         # longer than 6 s: cut, so listen for the rest
     assert hits[0].command is None                            # (the engine stops feeding it once awake)
-    w = make_wake("Hey Omi")
+    w = make_wake("Hey Nebula")
     assert feed(w, [(1, 1), (0, 10)]) == [] and w.heard_audio == []    # a click, not speech: no transcription
 
 

@@ -68,7 +68,7 @@ def chat_system_prompt(user_name: str, now: datetime, facts: list[str] | None = 
                 "and never mention this list): " + "; ".join(facts[:14]) + ". ")
     manner = (persona + " ") if persona else "Calm, precise, a touch of dry wit, never rude. "
     return (
-        "You are Omi, a voice assistant running entirely on the user's own PC. " + who + manner +
+        "You are Nebula, a voice assistant running entirely on the user's own PC. " + who + manner +
         "Your words are spoken aloud, so: answer in one to three "
         "short sentences, plain spoken English, no markdown, no lists, no emojis, no asterisks. "
         "If you are not sure of a fact, say so briefly instead of guessing. You cannot browse the internet in "

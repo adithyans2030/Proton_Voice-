@@ -2,8 +2,8 @@
 
 One thread reads the microphone and does wake-word / endpoint detection (every 80 ms).
 Transcription, understanding and speaking run on a worker thread so the wake word keeps working
-while Omi talks: saying "Hey Omi" mid-answer (barge-in) silences it and starts listening.
-"Omi, what time is it?" in one breath skips the listening step: the wake detector already heard it.
+while Nebula talks: saying "Hey Nebula" mid-answer (barge-in) silences it and starts listening.
+"Nebula, what time is it?" in one breath skips the listening step: the wake detector already heard it.
 
 Every request's timings (listening, transcription, understanding, time to first word) go to the log and
 to logs/timings.jsonl; scripts/timing_report.py summarises them.
@@ -40,7 +40,7 @@ class Timing:
     heard: float | None = None          # you stopped talking
     stt: float = 0.0                    # seconds spent transcribing
     understood: float | None = None     # an answer (or its first sentence) was ready
-    first_speech: float | None = None   # Omi started speaking
+    first_speech: float | None = None   # Nebula started speaking
     done: float | None = None
     one_breath: bool = False
     follow_up: bool = False
@@ -50,7 +50,7 @@ class Timing:
             return round(b - a, 2) if a is not None and b is not None else None
         return {"listening": gap(self.woke, self.heard), "stt": round(self.stt, 2),
                 "understand": gap((self.heard or self.woke) + self.stt, self.understood),
-                "first_word": gap(self.heard, self.first_speech),   # the delay you feel: you stop -> Omi starts
+                "first_word": gap(self.heard, self.first_speech),   # the delay you feel: you stop -> Nebula starts
                 "total": gap(self.woke, self.done), "one_breath": self.one_breath, "follow_up": self.follow_up}
 
 
@@ -140,7 +140,7 @@ class Engine:
                      f", with the request {hit.command!r}" if hit.command else "")
             self.wake.reset()
             self.interrupt()
-            if hit.command:                         # "Omi, what time is it?": already heard, answer straight away
+            if hit.command:                         # "Nebula, what time is it?": already heard, answer straight away
                 now_pc = time.perf_counter()
                 timing = Timing(woke=now_pc, heard=now_pc, one_breath=True)
                 self.sounds.play("wake")
@@ -283,7 +283,7 @@ class Engine:
         self.dialog.skills.state["last_rang"] = (item, time.time())   # for "snooze"
         what = f"Your {item.label} timer is done." if item.kind == "timer" and item.label else \
             "Your timer is done." if item.kind == "timer" else "It's " + datetime.now().strftime("%I:%M %p").lstrip("0") + "."
-        self.on_text(what + " Say Hey Omi, stop or snooze.", RING_SECONDS)
+        self.on_text(what + f" Say {self.settings.wake_words}, stop or snooze.", RING_SECONDS)
         self._ringing_until = time.monotonic() + RING_SECONDS
         self.sounds.play("alarm", loop=True)
 

@@ -92,12 +92,14 @@ def is_memory_error(exc: BaseException) -> bool:
 
 
 def build_wake(settings: Settings, vad_class):
-    """"omi" (default): tiny Whisper on each spoken snippet. "hey_jarvis": the openWakeWord model."""
+    """"nebula" (default), "omi" or another name: tiny Whisper on each spoken snippet.
+    "hey_jarvis": the openWakeWord model."""
     from proton.wake import KeywordWake, WhisperWake
     phrase = settings.wake_phrase.lower().replace(" ", "_")
     if phrase in ("hey_jarvis", "jarvis"):
         return KeywordWake(settings.models_dir, "hey_jarvis_v0.1", settings.wake_threshold)
-    wake = WhisperWake(settings.models_dir, vad_class(settings.models_dir))   # its own speech detector
+    wake = WhisperWake(settings.models_dir, vad_class(settings.models_dir),   # its own speech detector
+                       phrase=settings.wake_phrase)
     wake.warm()
     return wake
 
@@ -223,8 +225,8 @@ class VoiceApp:
             threading.Thread(target=warm_up, name="ocr-warm", daemon=True).start()
             self.ready.set()
             self._state("idle")
-            self._text("Say 'Hey Omi'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)
-            log.info("Omi %s ready in %.1fs; mic=%s; voice=%s; llm=%s", __version__, time.perf_counter() - t0,
+            self._text(f"Say '{s.wake_words}'" + ("" if llm_ok or not llm else " (starting my language model...)"), 8)
+            log.info("Nebula %s ready in %.1fs; mic=%s; voice=%s; llm=%s", __version__, time.perf_counter() - t0,
                      self.mic.device_name, speaker.voice_name, "ok" if llm_ok else "starting")
             if s.persona == "butler" and s.greet_on_start:
                 from datetime import datetime
@@ -271,6 +273,7 @@ class VoiceApp:
 def run_desktop(settings: Settings) -> None:
     from ui.overlay import ProtonOverlay
     overlay = ProtonOverlay()
+    overlay.wake_words = settings.wake_words
     app = VoiceApp(settings, ui=overlay)
     overlay.pause_callback, overlay.resume_callback = app.pause, app.resume
     overlay.exit_callback = app.stop
@@ -295,17 +298,17 @@ def run_headless(settings: Settings) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
-    p = argparse.ArgumentParser(prog="proton", description="Omi, a local voice assistant. Say 'Hey Omi'.")
+    p = argparse.ArgumentParser(prog="proton", description="Nebula, a local voice assistant. Say 'Hey Nebula'.")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("run", help="start with the desktop robot (default)")
     sub.add_parser("headless", help="start without the robot; status in the console")
-    t = sub.add_parser("text", help="type to Omi instead of speaking (for testing)")
+    t = sub.add_parser("text", help="type to Nebula instead of speaking (for testing)")
     t.add_argument("--speak", action="store_true", help="also speak the replies")
     sim = sub.add_parser("simulate", help="run the whole voice pipeline on a 16 kHz mono WAV file")
     sim.add_argument("wav", type=Path)
     sub.add_parser("mic-test", help="show live wake-word and speech levels for 15 seconds")
     sub.add_parser("set-email-password", help="store your email app password in Windows Credential Manager")
-    a = sub.add_parser("autostart", help="start Omi when you log in")
+    a = sub.add_parser("autostart", help="start Nebula when you log in")
     a.add_argument("action", choices=["install", "uninstall", "status"])
     args = p.parse_args(argv)
 

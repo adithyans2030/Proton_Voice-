@@ -23,7 +23,7 @@ JOKES = [
 
 HELP = ("I can set timers, alarms and reminders, keep your to-do list and notes, control volume, brightness "
         "and music, open and close apps, take screenshots, lock the PC, tell you the weather, search the web, "
-        "check your email and calendar, switch smart devices, and answer questions. Just say Hey Omi first.")
+        "check your email and calendar, switch smart devices, and answer questions. Just say {wake} first.")
 
 
 def _clock(dt) -> str:
@@ -43,7 +43,7 @@ def date_today(s, intent):
 
 @skill("help")
 def help_(s, intent):
-    return Reply(HELP)
+    return Reply(HELP.format(wake=s.settings.wake_words))
 
 
 @skill("joke")

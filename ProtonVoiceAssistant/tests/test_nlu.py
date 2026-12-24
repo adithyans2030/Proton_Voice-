@@ -185,7 +185,7 @@ def I(text):  # noqa: E743 - short helper for the table below
     ("Thank you", "thanks", {}),
     ("Stop listening", "assistant.sleep", {}),
     ("Enter space", "ui.console", {}),
-    ("Hey Omi, open the console.", "ui.console", {}),
+    ("Hey Nebula, open the console.", "ui.console", {}),
     ("Show the interface", "ui.console", {}),
     ("Exit space", "ui.compact", {}),
     ("Close the console", "ui.compact", {}),

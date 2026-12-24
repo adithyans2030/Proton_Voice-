@@ -1,9 +1,9 @@
-"""Summarise how fast Omi responds, from %LOCALAPPDATA%\\Proton\\logs\\timings.jsonl.
+"""Summarise how fast Nebula responds, from %LOCALAPPDATA%\\Proton\\logs\\timings.jsonl.
 
     python scripts\\timing_report.py            # everything
     python scripts\\timing_report.py --days 1   # just the last day
 
-"first word" is the delay you feel: from when you stop talking to when Omi starts speaking.
+"first word" is the delay you feel: from when you stop talking to when Nebula starts speaking.
 """
 import argparse
 import json
@@ -28,7 +28,7 @@ def main():
     args = ap.parse_args()
     path = load_settings().logs_dir / "timings.jsonl"
     if not path.exists():
-        print(f"No timings yet ({path}). Talk to Omi first.")
+        print(f"No timings yet ({path}). Talk to Nebula first.")
         return 0
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if args.days:

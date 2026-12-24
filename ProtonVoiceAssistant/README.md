@@ -1,6 +1,6 @@
-# Omi — a local, Alexa-style voice assistant for Windows
+# Nebula — a local, Alexa-style voice assistant for Windows
 
-Say **"Hey Omi"**, then ask (or in one breath: *"Omi, what time is it?"*). Omi runs on your own PC: the wake word, speech recognition,
+Say **"Hey Nebula"**, then ask (or in one breath: *"Nebula, what time is it?"*). Nebula runs on your own PC: the wake word, speech recognition,
 understanding, the AI and the voice all work offline. The internet is used only when you ask for
 something that needs it (weather, web search, Wikipedia, YouTube, email, smart-home webhooks).
 
@@ -14,16 +14,16 @@ something that needs it (weather, web search, Wikipedia, YouTube, email, smart-h
 
 | Stage | What Proton uses | Notes |
 |---|---|---|
-| Wake word | "Omi": the speech detector finds each spoken snippet and Whisper `tiny.en` (offline, ~0.7 s) checks it | "Hey/OK/Hi Omi …" always wakes; a bare "Omi …" only when a real request follows ("oh my, look at that" sounds identical). Uses some CPU while people talk nearby. `phrase = "hey_jarvis"` switches back to openWakeWord. |
+| Wake word | "Nebula": the speech detector finds each spoken snippet and Whisper `tiny.en` (offline, ~0.7 s) checks it | "Nebula …" or "Hey Nebula …" wakes it; the name alone works too, since nothing in everyday speech sounds like it. Uses some CPU while people talk nearby. `[wake_word] phrase` takes another name, `"omi"` (the old name; a bare "Omi" needs a request after it because it sounds like "oh my"), or `"hey_jarvis"` (openWakeWord). |
 | End of speech | Silero VAD | Listens up to 5 s for you to start; stops 0.8 s after you finish (15 s max). |
 | Speech-to-text | faster-whisper `base.en`, CPU, int8 | About 1.1 s for a short command on this PC. |
 | Understanding | 1) fixed phrase rules (instant, exact numbers) 2) local LLM (Ollama `gemma2:2b`) | The LLM only *rewrites* odd requests into a standard command; it never runs anything itself. |
 | Dialog | follow-up questions ("For how long?"), yes/no confirmations, "repeat that", chat memory | Risky actions (shutdown, restart, sleep, sending email, clearing lists) always ask first. |
-| Speech | Piper neural voice `en_US-lessac-medium` (offline; ~0.25 s to make 3.7 s of speech), Windows voices as fallback | Say "Hey Omi" while it talks to interrupt (barge-in). |
+| Speech | Piper neural voice `en_US-lessac-medium` (offline; ~0.25 s to make 3.7 s of speech), Windows voices as fallback | Say "Hey Nebula" while it talks to interrupt (barge-in). |
 
 ## Personality
 
-Omi speaks like a composed, courteous British butler with a dry, understated wit (in the spirit of the AI
+Nebula speaks like a composed, courteous British butler with a dry, understated wit (in the spirit of the AI
 assistants from sci-fi films), in a British male voice (Piper `en_GB-alan-medium`). Fixed replies get the
 same manner, varied so it never sounds like a template ("Very good, sir. Timer set for 10 minutes.",
 "Are you certain you wish to shut down the computer, sir?"), and it greets you when it starts.
@@ -39,7 +39,7 @@ In PowerShell, from the `ProtonVoiceAssistant` folder:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1             # venv + models in %LOCALAPPDATA%\Proton
 $py = "$env:LOCALAPPDATA\Proton\venv\Scripts\python.exe"
-& $py -m proton mic-test              # check it hears "Hey Omi"
+& $py -m proton mic-test              # check it hears "Hey Nebula"
 ..\start_proton.bat                   # start with the desktop robot
 & $py -m proton autostart install     # start at every login
 ```
@@ -54,7 +54,7 @@ crash or an Ollama update), so you never need to start it by hand.
 
 Right-click the robot for **Pause / Resume / Exit**. Drag it anywhere.
 
-## Things to say (after "Hey Omi")
+## Things to say (after "Hey Nebula")
 
 | | Examples |
 |---|---|
@@ -125,7 +125,7 @@ still works); `keep_conversations_days` sets how long history is kept.
 ### It learns your way of speaking
 
 - **Shortcuts it learns by itself.** When an unusual phrase needs the AI to work out ("it's way too loud in
-  here" → set the volume), Omi saves it; the next time it's instant (measured 16 s → 0.06 s) and exact.
+  here" → set the volume), Nebula saves it; the next time it's instant (measured 16 s → 0.06 s) and exact.
 - **Corrections.** "No, I meant pause" does the right thing and remembers that your previous phrase meant it.
 - **Teaching.** "When I say lights out, I mean lock the computer."
 - "What shortcuts have you learned?" · "Forget the shortcut for lights out".
@@ -141,7 +141,7 @@ Within two minutes of a command: "What's the weather?" → **"And tomorrow?"** /
 
 ### Reading the screen
 
-Omi can look at the **active window** (not every monitor) and read its text with Windows' built-in OCR:
+Nebula can look at the **active window** (not every monitor) and read its text with Windows' built-in OCR:
 "What does this error mean?", "How do I fix this error?", "Summarise this page", "When is the meeting,
 according to this email?", "What am I looking at?", "Read my screen" (short text is read out; longer text
 gets an excerpt and an offer to summarise), "Copy the text on my screen" (to the clipboard). The agent has a
@@ -149,9 +149,9 @@ gets an excerpt and an offer to summarise), "Copy the text on my screen" (to the
 the answer comes from the local model. Code: `proton/screen.py`, `proton/skills/screen.py`.
 
 - Only when you ask. The screenshot stays in memory and is never saved; only the recognised text is used.
-- Omi's own robot and speech bubble are blanked out first (the bubble would echo your request back).
-- Screen text is treated as data, never as instructions, so a web page can't tell Omi what to do.
-- If Omi itself has focus, it reads the window behind it. Windows OCR needs an installed OCR language
+- Nebula's own robot and speech bubble are blanked out first (the bubble would echo your request back).
+- Screen text is treated as data, never as instructions, so a web page can't tell Nebula what to do.
+- If Nebula itself has focus, it reads the window behind it. Windows OCR needs an installed OCR language
   (English comes with English Windows).
 
 ### Documents
@@ -177,7 +177,7 @@ Measured with `scripts\eval_agent.py` (10 real tasks, qwen2.5:3b on a GTX 1650):
 median 12 s per task. It's good at 2–3 step tasks; check results of longer ones.
 | Control | stop · never mind · say that again · what can you do · stop listening (mic off until Resume) |
 
-When an alarm or timer rings, say **"Hey Omi"** (or "Hey Omi, stop"). Timers, alarms and
+When an alarm or timer rings, say **"Hey Nebula"** (or "Hey Nebula, stop"). Timers, alarms and
 reminders survive restarts; anything that came due while the PC was off is announced at start-up.
 
 ## Settings
@@ -214,10 +214,9 @@ email account and contacts, smart-home device URLs, extra app names.
 ## Development
 
 ```powershell
-& $py -m pytest                     # 390 tests, no microphone or network needed
+& $py -m pytest                     # 430+ tests, no microphone or network needed
 & $py scripts\eval_agent.py         # agent reliability on 10 real tasks (needs Ollama; changes nothing)
-& $py scripts\timing_report.py      # how fast Omi answers: medians per stage, slowest requests
-& $py scripts	iming_report.py      # how fast Omi answers: medians per stage, slowest requests
+& $py scripts\timing_report.py      # how fast Nebula answers: medians per stage, slowest requests
 & $py scripts\eval_llm.py           # LLM fallback check (needs Ollama)
 ```
 
@@ -227,10 +226,10 @@ touches Windows). The robot is `ui/overlay.py`.
 
 ## Known limits
 
-- "Omi" is recognised by transcribing speech snippets, so it uses some CPU whenever people talk nearby, and
-  a pause right after "Hey Omi," makes it a two-step request (still works). A trained openWakeWord model for
-  "Hey Omi" would be lighter, but needs a GPU notebook and a 17 GB dataset to train.
-- Piper's current releases are GPL-3: fine for personal use; check before redistributing Omi.
+- "Nebula" is recognised by transcribing speech snippets, so it uses some CPU whenever people talk nearby, and
+  a pause right after "Hey Nebula," makes it a two-step request (still works). A trained openWakeWord model for
+  "Hey Nebula" would be lighter, but needs a GPU notebook and a 17 GB dataset to train.
+- Piper's current releases are GPL-3: fine for personal use; check before redistributing Nebula.
 - `qwen2.5:3b` is small: unusual phrasings occasionally get rewritten wrongly; common phrasings skip
   it entirely. On screen questions it can miss a detail in very cluttered windows (menus, sidebars).
 - On an 8 GB PC, start-up takes 10–30 s depending on free memory.

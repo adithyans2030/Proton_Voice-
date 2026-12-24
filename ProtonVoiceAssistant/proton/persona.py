@@ -1,4 +1,4 @@
-"""Omi's manner: a composed, courteous, quietly witty butler (inspired by the AI assistants of sci-fi films).
+"""Nebula's manner: a composed, courteous, quietly witty butler (inspired by the AI assistants of sci-fi films).
 
 The language model gets this personality through its prompts (chat, agent). The fixed replies of the skills
 ("Timer set for 10 minutes.") get it here, after the skill has answered, so the skills stay plain and testable:
@@ -44,7 +44,7 @@ def part_of_day(now: datetime) -> str:
 
 
 def startup_greeting(now: datetime, address: str) -> str:
-    return f"Good {part_of_day(now)}{_a(address)}. Omi is online and at your service."
+    return f"Good {part_of_day(now)}{_a(address)}. Nebula is online and at your service."
 
 
 def _add_address_to_first_sentence(text: str, address: str) -> str:
@@ -56,7 +56,7 @@ def _add_address_to_first_sentence(text: str, address: str) -> str:
 
 
 def style(text: str, intent: str | None, address: str, rng: random.Random | None = None) -> str:
-    """Give a skill's plain reply Omi's manner. Empty replies (media keys, mute) stay silent."""
+    """Give a skill's plain reply Nebula's manner. Empty replies (media keys, mute) stay silent."""
     if not text:
         return text
     rng = rng or random
@@ -99,4 +99,4 @@ def chat_persona(address: str, user_name: str) -> str:
     return ("Your manner: a composed, highly capable AI assistant in the style of a refined British butler. "
             "Calm, precise and courteous, with a dry, understated wit used sparingly; never fawning, never sarcastic "
             "at the user's expense, and entirely serious when the matter is serious. " + who +
-            "You are Omi; you are not any fictional character.")
+            "You are Nebula; you are not any fictional character.")

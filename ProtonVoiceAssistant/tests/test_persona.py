@@ -1,4 +1,4 @@
-"""Omi's butler manner: varied, courteous, never in the way of the facts."""
+"""Nebula's butler manner: varied, courteous, never in the way of the facts."""
 import random
 from datetime import datetime
 
@@ -45,8 +45,8 @@ def test_style_is_varied_and_optional():
 
 
 def test_greeting_and_persona_prompt():
-    assert startup_greeting(datetime(2026, 12, 24, 9, 0), "sir") == "Good morning, sir. Omi is online and at your service."
-    assert startup_greeting(datetime(2026, 12, 24, 20, 0), "") == "Good evening. Omi is online and at your service."
+    assert startup_greeting(datetime(2026, 12, 24, 9, 0), "sir") == "Good morning, sir. Nebula is online and at your service."
+    assert startup_greeting(datetime(2026, 12, 24, 20, 0), "") == "Good evening. Nebula is online and at your service."
     p = chat_persona("sir", "Adi")
     assert "'sir'" in p and "not in every sentence" in p and "not any fictional character" in p
     assert "Adi" in chat_persona("", "Adi")
