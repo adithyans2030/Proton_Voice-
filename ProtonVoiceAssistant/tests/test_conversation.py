@@ -125,6 +125,28 @@ def test_meant_for_me(env, heard, mine):
     assert env.dialog.meant_for_me(heard) is mine
 
 
+def test_one_breath_requests_get_the_better_recogniser(make, env):
+    import numpy as np
+    from proton.wake import WakeHit
+    for better, small in (("Hey Nebula, what time is it?", "what thyme easy"), ("", "what time is it")):
+        eng = make([better])
+        eng._respond_one_breath(WakeHit(1.0, small, np.zeros(1280, np.int16)), eng._turn,
+                                __import__("proton.engine", fromlist=["Timing"]).Timing(woke=0.0))
+        assert "2:00 PM" in eng.speaker.said[0]
+
+
+def test_parakeet_is_used_and_whisper_is_the_fallback(monkeypatch, tmp_path):
+    import numpy as np
+    from proton.audio import Transcriber
+    heard = SimpleNamespace(recognize=lambda a, sample_rate: "Open gestures.")
+    monkeypatch.setitem(sys.modules, "onnx_asr", SimpleNamespace(load_model=lambda *a, **k: heard))
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=lambda *a, **k: "whisper"))
+    assert Transcriber(tmp_path, "parakeet").model == "whisper"                    # not downloaded
+    (tmp_path / "parakeet").mkdir()
+    (tmp_path / "parakeet" / "encoder-model.int8.onnx").write_bytes(b"")
+    assert Transcriber(tmp_path, "parakeet").transcribe(np.zeros(1600, np.int16)) == "Open gestures."
+
+
 def test_a_late_start_is_not_cut_short():
     from proton.audio import Endpointer
     ep = Endpointer(start_timeout=15)
@@ -137,6 +159,7 @@ def test_a_late_start_is_not_cut_short():
     ("Spin the hologram", "spin"), ("Rotate it to the left", "spin_left"), ("Turn the orb right", "spin_right"),
     ("Stop spinning", "spin_stop"), ("Reset the view", "reset"),
     ("Turn on hand gestures", "gestures_on"), ("Switch off the hand tracking", "gestures_off"),
+    ("Can you switch off justice?", "gestures_off"), ("Open districts", "gestures_on"),
     ("Hand gestures off", "gestures_off"), ("Hand gestures", "gestures_on"), ("Disable gestures", "gestures_off"),
     ("Let me control the hologram with my hands", "gestures_on"),
 ])

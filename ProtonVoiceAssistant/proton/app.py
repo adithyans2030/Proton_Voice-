@@ -197,7 +197,7 @@ class VoiceApp:
 
             def load_stt():   # the slowest part; load it while everything else starts
                 try:
-                    stt_box["stt"] = Transcriber(s.models_dir)
+                    stt_box["stt"] = Transcriber(s.models_dir, s.stt_model)
                     stt_box["stt"].warm()
                 except Exception as exc:
                     stt_box["error"] = exc

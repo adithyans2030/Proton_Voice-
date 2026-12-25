@@ -153,7 +153,7 @@ class Engine:
                 timing = Timing(woke=now_pc, heard=now_pc, one_breath=True)
                 self.sounds.play("wake")
                 self._set(THINKING)
-                threading.Thread(target=self._respond_text, args=(hit.command, self._turn, timing),
+                threading.Thread(target=self._respond_one_breath, args=(hit, self._turn, timing),
                                  name="respond", daemon=True).start()
             else:
                 self.start_listening()
@@ -212,6 +212,23 @@ class Engine:
             log.exception("failed to respond")
             self.sounds.play("error")
             self._set(IDLE)
+
+    def _respond_one_breath(self, hit, turn: int, timing: Timing) -> None:
+        """The wake detector's model is small: let the real recogniser hear the request too."""
+        command = hit.command
+        if hit.audio is not None:
+            try:
+                t0 = time.perf_counter()
+                woke, rest = match_wake(self.stt.transcribe(hit.audio), self.settings.wake_phrase)
+                timing.stt = time.perf_counter() - t0
+                if woke and rest:
+                    log.info("heard again in %.2fs: %r", timing.stt, rest)
+                    command = rest
+            except Exception:
+                log.exception("couldn't listen to the request again")
+            if turn != self._turn:
+                return
+        self._respond_text(command, turn, timing)
 
     def _respond_text(self, text: str, turn: int, timing: Timing) -> None:
         try:

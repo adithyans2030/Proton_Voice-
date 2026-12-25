@@ -60,7 +60,7 @@ def simulate(settings: Settings, wav: Path) -> int:
     from proton.audio import VAD, Endpointer, Transcriber, wav_frames, FRAME_SECONDS
 
     t0 = time.perf_counter()
-    wake, vad, stt = build_wake(settings, VAD), VAD(settings.models_dir), Transcriber(settings.models_dir)
+    wake, vad, stt = build_wake(settings, VAD), VAD(settings.models_dir), Transcriber(settings.models_dir, settings.stt_model)
     print(f"models loaded in {time.perf_counter() - t0:.1f}s")
     frames = list(wav_frames(wav))
     woke_at, buf, ep, text = None, [], None, None

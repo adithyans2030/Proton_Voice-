@@ -69,6 +69,7 @@ def _patterns(phrase: str) -> list[tuple[re.Pattern, re.Pattern, bool]]:
 class WakeHit:
     score: float
     command: str | None = None     # what was said right after the wake word, if anything ("what time is it")
+    audio: np.ndarray | None = None    # the whole snippet, for the better speech recogniser to hear again
 
 
 def _is_request(text: str) -> bool:
@@ -152,7 +153,7 @@ class WhisperWake:
             return None
         log.info("wake word in %r", text)
         # a snippet cut off at 6 s may hold only half a request: listen for the rest instead
-        return WakeHit(1.0, None if cut or not rest else rest)
+        return WakeHit(1.0, None if cut or not rest else rest, audio)
 
 
 class KeywordWake:

@@ -219,11 +219,34 @@ class Transcriber:
     dropped = ""           # what the last transcribe() threw away as probably just noise
 
     def __init__(self, models_dir: Path, model: str = "whisper-base.en", threads: int = 4):
+        """model: "parakeet" (NVIDIA Parakeet TDT 0.6B v2) or a Whisper model. On 56 commands in Indian-accented
+        synthetic voices, Parakeet got 9.6% of words wrong and Whisper base.en 15.4%, at about the same speed."""
+        self.parakeet = None
+        if model == "parakeet":
+            try:
+                import onnx_asr
+                import onnxruntime
+                options = onnxruntime.SessionOptions()
+                options.intra_op_num_threads = threads
+                self.parakeet = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", str(self._folder(models_dir)),
+                                                    quantization="int8", sess_options=options,
+                                                    providers=["CPUExecutionProvider"])
+                return
+            except Exception as exc:
+                log.warning("can't use Parakeet (%s); using Whisper", exc)
+                model = "whisper-base.en"
         from faster_whisper import WhisperModel
         path = models_dir / model
         source = str(path) if path.exists() else model.removeprefix("whisper-")
         self.model = WhisperModel(source, device="cpu", compute_type="int8", cpu_threads=threads,
                                   download_root=str(models_dir))
+
+    @staticmethod
+    def _folder(models_dir: Path) -> Path:
+        folder = models_dir / "parakeet"
+        if not (folder / "encoder-model.int8.onnx").exists():      # else onnx_asr would start a 600 MB download
+            raise FileNotFoundError("the model isn't in " + str(folder))
+        return folder
 
     def warm(self) -> None:
         """The first transcription is about twice as slow (measured 2.4 s vs 1.1 s); pay that at start-up."""
@@ -232,9 +255,12 @@ class Transcriber:
 
     def transcribe(self, pcm: np.ndarray) -> str:
         audio = pcm.astype(np.float32) / 32768.0
-        segments, _ = self.model.transcribe(audio, language="en", beam_size=3, vad_filter=False,
-                                            condition_on_previous_text=False, without_timestamps=True)
-        text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
+        if self.parakeet is not None:
+            text = str(self.parakeet.recognize(audio, sample_rate=RATE)).strip()
+        else:
+            segments, _ = self.model.transcribe(audio, language="en", beam_size=3, vad_filter=False,
+                                                condition_on_previous_text=False, without_timestamps=True)
+            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
         self.dropped = text.lower().strip(" .!?,") if text.lower().strip(" .!?,") in HALLUCINATIONS else ""
         if self.dropped or not text:
             return ""

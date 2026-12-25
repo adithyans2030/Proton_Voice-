@@ -53,3 +53,11 @@
 @media (prefers-reduced-motion: reduce) {
   .own .orb-root, .own .ring { animation: none !important; }
 }
+
+/* full screen: your desktop shows through the dark; the hologram and its text stay bright */
+html:has(.own:not(.small)) { background: transparent; }
+.own:not(.small) { background: rgba(0, 0, 0, 0.5); }      /* 0 = clear, 1 = black */
+.own:not(.small) .overlay-vignette { opacity: 0.35; }
+.own:not(.small) .caption:not(:empty), .own:not(.small) .log > *, .own:not(.small) .hud-hint > div {
+  background: rgba(0, 0, 0, 0.55); border-radius: 6px; box-shadow: 0 0 10px 4px rgba(0, 0, 0, 0.55); }
+.own:not(.small) .hud-hint { opacity: 0.8; }

@@ -29,6 +29,11 @@ if (-not (Test-Path (Join-Path $models "whisper-tiny.en\model.bin"))) {
     & $py -I -c "import sys; from faster_whisper import download_model; download_model('tiny.en', output_dir=sys.argv[1])" (Join-Path $models "whisper-tiny.en")
 }
 
+if (-not (Test-Path (Join-Path $models "parakeet\encoder-model.int8.onnx"))) {
+    Write-Host "Downloading the speech-to-text model (Parakeet, about 620 MB)"
+    & $py -I -c "import sys; from huggingface_hub import snapshot_download; snapshot_download('istupakov/parakeet-tdt-0.6b-v2-onnx', local_dir=sys.argv[1], allow_patterns=['*int8*', 'vocab.txt', 'config.json', 'nemo128.onnx'])" (Join-Path $models "parakeet")
+}
+
 Write-Host "Downloading the Piper voice (en_US-lessac-medium, about 60 MB)"
 New-Item -ItemType Directory -Force (Join-Path $models "piper") | Out-Null
 & $py -m piper.download_voices en_US-lessac-medium --download-dir (Join-Path $models "piper")

@@ -86,7 +86,7 @@ class HologramUI:
         url = f"http://127.0.0.1:{self._server.server_port}/"
         self._window = webview.create_window(
             "Nebula", url, js_api=_Buttons(self), width=SMALL[0], height=SMALL[1], min_size=(200, 200),
-            frameless=True, easy_drag=False, on_top=True, background_color="#000000")
+            frameless=True, easy_drag=False, on_top=True, background_color="#000000", transparent=True)
         self._window.events.loaded += self._loaded
         self._window.events.shown += lambda: self._place("small")
         self._window.events.closed += self._closed
@@ -109,6 +109,7 @@ class HologramUI:
     def _loaded(self) -> None:
         self._window.events.loaded -= self._loaded
         self._on_window(self._allow_camera)
+        self._on_window(self._see_through)
         self._window.run_js(f"nebula.start({json.dumps(self.wake_words)})")
         self._give_way()
         threading.Thread(target=self._pump, name="hologram", daemon=True).start()
@@ -147,6 +148,28 @@ class HologramUI:
             except Exception:
                 log.exception("the hologram window")
         form.Invoke(Action(run))
+
+    def _see_through(self, form) -> None:
+        """Let the desktop show wherever the page is transparent (nebula.css: the dark part of the big view).
+        Windows does this for windows with "blur behind" on; the empty region means: without any blur."""
+        import ctypes
+        from ctypes import wintypes
+        from System.Drawing import Color
+
+        class BlurBehind(ctypes.Structure):
+            _fields_ = [("flags", wintypes.DWORD), ("enable", wintypes.BOOL), ("region", wintypes.HANDLE),
+                        ("on_maximized", wintypes.BOOL)]
+        gdi = ctypes.windll.gdi32
+        gdi.CreateRectRgn.restype = wintypes.HANDLE
+        region = gdi.CreateRectRgn(0, 0, -1, -1)
+        enable, use_region = 1, 2
+        ctypes.windll.dwmapi.DwmEnableBlurBehindWindow(
+            wintypes.HWND(form.Handle.ToInt64()), ctypes.byref(BlurBehind(enable | use_region, True, region, False)))
+        gdi.DeleteObject(wintypes.HANDLE(region))
+        form.BackColor = Color.Black               # which now means "nothing here"
+        backdrop_type, no_backdrop = 38, wintypes.DWORD(1)      # pywebview asks for Windows 11's grey one
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(form.Handle.ToInt64()), backdrop_type, ctypes.byref(no_backdrop), 4)
 
     def _allow_camera(self, form) -> None:
         from Microsoft.Web.WebView2.Core import CoreWebView2PermissionKind, CoreWebView2PermissionState

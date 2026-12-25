@@ -17,7 +17,7 @@ something that needs it (weather, web search, Wikipedia, YouTube, email, smart-h
 |---|---|---|
 | Wake word | "Nebula": the speech detector finds each spoken snippet and Whisper `tiny.en` (offline, ~0.7 s) checks it | "Nebula …" or "Hey Nebula …" wakes it; the name alone works too, since nothing in everyday speech sounds like it. Uses some CPU while people talk nearby. `[wake_word] phrase` takes another name, `"omi"` (the old name; a bare "Omi" needs a request after it because it sounds like "oh my"), or `"hey_jarvis"` (openWakeWord). |
 | End of speech | Silero VAD v6 | Listens up to 5 s for you to start; stops 0.8 s after you finish (15 s max). |
-| Speech-to-text | faster-whisper `base.en`, CPU, int8 | About 1.1 s for a short command on this PC. |
+| Speech-to-text | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (NVIDIA, CC-BY-4.0), CPU, int8 | About 0.9 s for a short command. On 56 commands in Indian-accented synthetic voices it got 9.6% of words wrong; Whisper `base.en` got 15.4%. `[speech] model = "whisper-base.en"` switches back. |
 | Understanding | 1) fixed phrase rules (instant, exact numbers) 2) local LLM (Ollama `gemma2:2b`) | The LLM only *rewrites* odd requests into a standard command; it never runs anything itself. |
 | Dialog | follow-up questions ("For how long?"), yes/no confirmations, "repeat that", chat memory | Risky actions (shutdown, restart, sleep, sending email, clearing lists) always ask first. |
 | Speech | Piper neural voice `en_US-lessac-medium` (offline; ~0.25 s to make 3.7 s of speech), Windows voices as fallback | Say "Hey Nebula" while it talks to interrupt (barge-in). |
@@ -61,6 +61,7 @@ speaking) and what was said. Drag it by its title. Point at it for the buttons:
 | Do this | By voice | Button or key |
 |---|---|---|
 | Fill the screen / go back to the corner | show the hologram · close the hologram | EXPAND, SMALL, Esc |
+| Darkness of the full screen | | `background` in `ui/hologram/nebula.css` (0 = clear, 1 = black) |
 | Spin | spin the hologram · rotate it to the left · stop spinning | drag, SPIN, S |
 | Zoom | zoom in · zoom out | scroll, + and − |
 | Start again | reset the view | RESET, R |

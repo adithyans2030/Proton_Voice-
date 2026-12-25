@@ -31,7 +31,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
   const camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 500);
   camera.position.copy(HOME_POSITION);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setSize(width, height);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -81,6 +81,9 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
         gl_FragColor = vec4(cr.r, cg.g * 1.05, cb.b * 0.6, 1.0) * flicker;
         // Push towards amber/orange tone
         gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.15, 0.85, 0.55), 0.3);
+        // Added for Nebula: the darker, the more see-through (the page decides what is behind it)
+        gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 1.0);
+        gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
       }
     `,
   };

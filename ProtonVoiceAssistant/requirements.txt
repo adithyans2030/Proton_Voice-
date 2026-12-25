@@ -4,6 +4,7 @@
 # Voice pipeline (all offline)
 openwakeword==0.6.0          # "Hey Jarvis" wake word + Silero voice-activity detector
 faster-whisper==1.2.1        # speech-to-text (base.en, CPU, int8)
+onnx-asr==0.13.0             # runs Parakeet, the main speech-to-text model
 onnxruntime==1.32.0
 numpy==2.5.5
 PyAudio==0.2.14              # microphone

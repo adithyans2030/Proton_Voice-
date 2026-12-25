@@ -154,10 +154,14 @@ def _holo_reset(m, t):
 @rule(r"^(?:turn|switch) (?P<a>on|off) " + _GESTURES + r"$", r"^(?:turn |switch )?" + _GESTURES + r" (?P<b>on|off)$",
       r"^(?P<on>enable|start|activate|use|open)?(?: )?" + _GESTURES + r"$",
       r"^(?P<off>disable|stop|deactivate|close|exit) " + _GESTURES + r"$",
+      # "gestures" is often heard as "justice"; only after on/off words, where justice makes no sense
+      r"^(?:turn|switch) (?P<c>on|off|up)(?: hand)? (?:justices?|just his|districts|tissues)$",
+      r"^(?:open|enable|start|activate)(?: hand)? (?:justices?|districts|tissues)$",
+      r"^(?P<off2>close|disable|stop|exit)(?: hand)? (?:justices?|districts|tissues)$",
       r"^(?:let me )?(?P<hands>control|move|use) (?:it|" + _ORB + r") with my hands?$")
 def _holo_gestures(m, t):
     g = m.groupdict()
-    off = g.get("off") or "off" in (g.get("a"), g.get("b"))
+    off = g.get("off") or g.get("off2") or "off" in (g.get("a"), g.get("b")) or g.get("c") in ("off", "up")
     return Intent("ui.holo", {"action": "gestures_off" if off else "gestures_on"})
 
 

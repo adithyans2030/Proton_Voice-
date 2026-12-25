@@ -33,6 +33,9 @@ phrase = "nebula, buddy, bud, fred"   # the names it answers to: "Hey Buddy", "N
                              # any name works; "hey_jarvis" (on its own) uses a model made for it
 threshold = 0.5              # hey_jarvis only: 0..1; raise it if it wakes by itself, lower it if it misses you
 
+[speech]
+model = "parakeet"           # turns your speech into text: "parakeet" (more accurate) or "whisper-base.en"
+
 [window]
 ui = "hologram"              # what you see: "hologram", or "robot" (the old one)
 
@@ -84,6 +87,7 @@ class Settings:
     city: str = "Bangalore"
     wake_threshold: float = 0.5
     wake_phrase: str = "nebula"
+    stt_model: str = "parakeet"
     ui: str = "hologram"
     mic_device: str = ""
     ocr: str = "paddle"
@@ -157,6 +161,7 @@ def load_settings(home: Path | None = None) -> Settings:
     settings.wake_threshold = float(raw.get("wake_word", {}).get("threshold", settings.wake_threshold))
     settings.wake_phrase = str(raw.get("wake_word", {}).get("phrase", settings.wake_phrase)).strip() or "nebula"
     settings.mic_device = str(raw.get("microphone", {}).get("device", ""))
+    settings.stt_model = str(raw.get("speech", {}).get("model", settings.stt_model)).strip().lower()
     settings.ui = str(raw.get("window", {}).get("ui", settings.ui)).strip().lower()
     settings.ocr = str(raw.get("screen", {}).get("ocr", settings.ocr)).strip().lower()
     llm = raw.get("llm", {})
